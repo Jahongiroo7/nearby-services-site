@@ -16,7 +16,7 @@
 <style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style>
 <link rel="preload" href="fonts/inter-latin-3.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="fonts/fonts.css">
-<link rel="stylesheet" href="css/style.css?v=1.0.68">
+<link rel="stylesheet" href="css/style.css?v=1.0.71">
 </head>
 <body>
 <noscript><p style="padding:24px;font:16px system-ui">Bu sayt ishlashi uchun JavaScript yoqilgan bo'lishi kerak.</p></noscript>
@@ -45,6 +45,7 @@
   <symbol id="ic-phone" viewBox="0 0 24 24"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/></symbol>
   <symbol id="ic-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></symbol>
   <symbol id="ic-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="ic-filter" viewBox="0 0 24 24"><path d="M4 5h16l-6.2 7.3V18l-3.6 2v-7.7z"/></symbol>
   <symbol id="ic-route" viewBox="0 0 24 24"><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="6" r="2.5"/><path d="M8.5 18H15a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h6.5"/></symbol>
   <symbol id="ic-star" viewBox="0 0 24 24"><path d="m12 3.2 2.6 5.5 6 .8-4.4 4.1 1.1 5.9L12 16.6l-5.3 2.9 1.1-5.9-4.4-4.1 6-.8z"/></symbol>
   <symbol id="ic-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
@@ -83,7 +84,8 @@
       <button type="button" data-act="scope-country" aria-pressed="false"><svg class="i"><use href="#ic-map"/></svg><span class="sl"><b>Davlatni ko'rish</b></span></button></div>
       <div id="regionBar"></div>
       <div class="cats" id="cats" aria-label="Xizmat turlari"></div>
-      <div class="filters">
+      <button type="button" class="btn sm ftoggle" id="ftoggle" aria-expanded="false" aria-controls="filtersBox"><svg class="i"><use href="#ic-filter"/></svg><span>Filtrlar</span><b class="fcnt" id="fcnt" hidden></b></button>
+      <div class="filters" id="filtersBox">
         <div class="fstack"><span class="flabel">Masofa</span>
           <div class="seg" id="segRadius">
             <button data-v="0" aria-pressed="true">Hammasi</button><button data-v="1" aria-pressed="false">1 km</button><button data-v="5" aria-pressed="false">5 km</button><button data-v="10" aria-pressed="false">10 km</button>
@@ -94,7 +96,7 @@
           </div></div>
         <div class="frow">
           <label class="switch"><input type="checkbox" id="openNow"> Hozir ochiq</label>
-          <label class="selwrap" for="sort">Saralash
+          <label class="selwrap" for="sort">Tartiblash
             <select id="sort" class="csel"><option value="dist">Eng yaqin</option><option value="rating">Reytingi yuqori</option><option value="reviews">Ko'p sharhlangan</option></select>
           </label>
         </div>
@@ -144,13 +146,13 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
-<script src="js/guard.js?v=1.0.68"></script>
+<script src="js/guard.js?v=1.0.71"></script>
 <script src="js/data/osm.js?v=1.0.1"></script>
 <script src="js/data/reg/index.js?v=2"></script>
-<script src="js/data/i18n.js?v=1.0.1"></script>
+<script src="js/data/i18n.js?v=1.0.2"></script>
 <script src="js/data/bounds.js?v=1.0.1"></script>
-<script src="js/app.js?v=1.0.68"></script>
-<script src="js/lightbox.js?v=1.0.68"></script>
+<script src="js/app.js?v=1.0.71"></script>
+<script src="js/lightbox.js?v=1.0.71"></script>
 <script src="js/photos-loader.js?v=1.0.6"></script>
-<script src="js/pwa.js?v=1.0.68"></script>
+<script src="js/pwa.js?v=1.0.71"></script>
 </body></html>

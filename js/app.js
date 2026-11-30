@@ -154,12 +154,18 @@ const REG_IDX=(window.NS_DATA&&window.NS_DATA.regIdx)||{}, REG_VER="2", regState
 function addRegArea(id){
   const d=window.NS_DATA&&window.NS_DATA.reg&&window.NS_DATA.reg[id]; if(!d||!REAL) return;
   const off=REAL.names.length; for(const n of d.names) REAL.names.push(n);
-  const a={n:d.n,bbox:d.bbox,r:d.r.map(q=>[q[0],q[1]<0?-1:q[1]+off,q[2]]),wl:d.wl||[],reg:true,rid:id};
-  REAL.areas.unshift(a); REAL_AREAS.unshift(a); regCov(); delete window.NS_DATA.reg[id];
+  // viloyat 12 km lik kataklarga bo'linadi: xarita faqat ko'rinib turgan kataklarni chizadi va marshrut grafi kichik bo'ladi (telefonda tez)
+  const CELL=12000, cells=new Map();
+  for(const q of d.r){ const p=q[2], key=Math.floor(p[0]/CELL)+","+Math.floor(p[1]/CELL);
+    let c=cells.get(key); if(!c){ c={r:[],x0:Infinity,y0:Infinity,x1:-Infinity,y1:-Infinity}; cells.set(key,c); }
+    c.r.push([q[0],q[1]<0?-1:q[1]+off,p]);
+    let x=p[0],y=p[1]; for(let i=0;;i+=2){ if(i){ x+=p[i]; y+=p[i+1]; } if(x<c.x0)c.x0=x; if(x>c.x1)c.x1=x; if(y<c.y0)c.y0=y; if(y>c.y1)c.y1=y; if(i+2>=p.length) break; } }
+  const list=[...cells.values()].map(c=>({n:d.n,bbox:[c.x0,c.y0,c.x1,c.y1],r:c.r,wl:[],reg:true,rid:id}));
+  REAL.areas.unshift(...list); REAL_AREAS.unshift(...list); regCov(); delete window.NS_DATA.reg[id];
   regState[id]=2; queueReal(true);
 }
 function ensureRegData(){
-  if(!REAL||!pxW||view.w/pxW>=90) return;
+  if(!REAL||!pxW||window.NS_ADMIN_ONLY||view.w/pxW>=90) return;
   const vx0=view.x, vy0=view.y, vx1=view.x+view.w, vy1=view.y+view.h;
   for(const id in REG_IDX){ const b=REG_IDX[id]; if(regState[id]||b[2]<vx0||b[0]>vx1||b[3]<vy0||b[1]>vy1) continue;
     regState[id]=1; const sc=document.createElement("script"); sc.src=`js/data/reg/${id}.js?v=${REG_VER}`; sc.async=true;
@@ -689,9 +695,9 @@ function drawReal(){
     const bb=a.bbox; if(bb[2]<vx0||bb[0]>vx1||bb[3]<vy0||bb[1]>vy1) continue;
     const P=areaPaths(a); any=true;
     // viloyat rejimi: ma'lumot tugaydigan chetdagi uzilgan yo'l uchlari chizilmaydi (chekinib qirqiladi)
-    const inset=LOC&&!a.b&&!a.cov;   // viloyat rejimi: ma'lumot chegarasi to'rtburchak bo'lib ko'rinmasin, mayda yo'llar oval bo'ylab asta so'nadi
+    const inset=LOC&&!a.b&&!a.cov&&!a.reg;   // viloyat rejimi: ma'lumot chegarasi to'rtburchak bo'lib ko'rinmasin, mayda yo'llar oval bo'ylab asta so'nadi
     if(inset){ ctx.save(); ctx.beginPath(); ctx.rect(bb[0],bb[1],bb[2]-bb[0],bb[3]-bb[1]); ctx.clip(); }   // chegaradan chiqib ketgan yo'l parchalari qirqiladi (so'nmay qolib, to'g'ri chiziq hosil qilmasin)
-    if(!a.b&&!LOC&&!a.cov){ ctx.fillStyle=RC.land; ctx.fillRect(bb[0],bb[1],bb[2]-bb[0],bb[3]-bb[1]); } // ostidagi sxematik chizmani yopadi (ichma-ich markaziy hudud katta hududning ustida, o'z to'rtburchagini bo'yamaydi)
+    if(!a.b&&!LOC&&!a.cov&&!a.reg){ ctx.fillStyle=RC.land; ctx.fillRect(bb[0],bb[1],bb[2]-bb[0],bb[3]-bb[1]); } // ostidagi sxematik chizmani yopadi (ichma-ich markaziy hudud katta hududning ustida, o'z to'rtburchagini bo'yamaydi)
     if(P.detail){ ctx.fillStyle=RC.park; ctx.fill(P.g); ctx.fillStyle=RC.pitch; ctx.fill(P.p); ctx.fillStyle=RC.water; ctx.fill(P.w); }
     ctx.strokeStyle=RC.water; ctx.lineWidth=Math.max(10,2.5*k); ctx.stroke(P.wl);
     if(P.detail&&k<11){ if(P.needGen&&!P.gen){ if(!fresh||performance.now()<dl){ P.gen=makeBuildingGen(a)||(()=>[]); fresh=true; } else pend=true; }
@@ -703,7 +709,7 @@ function drawReal(){
     for(const r of st){ if(r[0]==="foot"||r[0]==="rail") continue; ctx.strokeStyle=RC.edge; ctx.lineWidth=wd(r)+1.6*k; ctx.stroke(P.r[r[0]]); }
     for(const r of st){ ctx.strokeStyle=RC[r[3]]; ctx.lineWidth=wd(r); if(r[0]==="rail") ctx.setLineDash([7*k,6*k]); ctx.stroke(P.r[r[0]]); ctx.setLineDash([]); }
     // chegara qirrasi: ma'lumot tugaydigan joyda keskin chiziq bo'lmasligi uchun fon rangiga asta so'nadi
-    if(!a.b&&!LOC&&!a.cov){ const F=Math.min(Math.max(70*k,400),2500), N=10, W=bb[2]-bb[0], H=bb[3]-bb[1]; ctx.fillStyle=RC.land;
+    if(!a.b&&!LOC&&!a.cov&&!a.reg){ const F=Math.min(Math.max(70*k,400),2500), N=10, W=bb[2]-bb[0], H=bb[3]-bb[1]; ctx.fillStyle=RC.land;
       for(let i=0;i<N;i++){ const d=F/N, a=1-i/N; ctx.globalAlpha=a*a;
         if(bb[0]+i*d<vx1&&bb[0]+(i+1)*d>vx0){ ctx.fillRect(bb[0]+i*d,bb[1],d+1,H); }
         if(bb[2]-(i+1)*d<vx1&&bb[2]-i*d>vx0){ ctx.fillRect(bb[2]-(i+1)*d-1,bb[1],d+1,H); }
@@ -847,6 +853,17 @@ function flyTo(cx,cy,w,ms=420){
   const step=t=>{const p=Math.min(1,(t-t0)/ms),e=1-Math.pow(1-p,3);setCenter(s.cx+(cx-s.cx)*e,s.cy+(cy-s.cy)*e,s.w*Math.pow(w/s.w,e));applyView();if(p<1)anim=requestAnimationFrame(step);};
   anim=requestAnimationFrame(step);
 }
+/* Telefonda pastki panel xaritaning pastini yopadi: nuqta panel ostida qolib ketmasin — xaritaning ko'rinib turgan qismi o'rtasiga qo'yiladi */
+function phoneShiftPx(){
+  try{ if(!matchMedia("(max-width:860px)").matches) return 0;
+    const r=svg.getBoundingClientRect(), pn=document.getElementById("panel"), ly=document.getElementById("layers");
+    if(!r.height||!pn) return 0;
+    const pt=pn.getBoundingClientRect().top, lb=ly&&ly.offsetParent?ly.getBoundingClientRect().bottom:r.top;
+    const top=Math.max(r.top,lb), bot=pt>top+80&&pt<r.bottom?pt:r.bottom;
+    return Math.max(0,(r.top+r.bottom)/2-(top+bot)/2);
+  }catch(_){ return 0; }
+}
+function focusOn(x,y,w,ms){ const wc=clamp(w,W_MIN,W_MAX); flyTo(x,y+phoneShiftPx()*wc/(pxW||1),wc,ms); }
 function fitPoints(pts,pad=1.35){
   if(!pts.length)return;
   const xs=pts.map(p=>p.x),ys=pts.map(p=>p.y);
@@ -1039,7 +1056,8 @@ REGIONS.forEach(r=>{
     const h=hubs[Math.floor(rnd()*hubs.length)], ang=rnd()*Math.PI*2, rad=3000+Math.sqrt(rnd())*22000;
     const x=h.x+Math.cos(ang)*rad, y=h.y+Math.sin(ang)*rad;
     if(regionAt({x,y})!==r) continue;
-    const s=makeService(CAT_KEYS[made%6],x,y,h.name); s.region=r.id;
+    let nh=h, nd=Infinity; for(const c of hubs){ const dd=Math.hypot(c.x-x,c.y-y); if(dd<nd){ nd=dd; nh=c; } }
+    const s=makeService(CAT_KEYS[made%6],x,y,h.name); s.region=r.id; s.district=nh.name;
     services.push(s); (myReviews[s.id]||[]).forEach(rv=>applyReview(s,rv)); made++;
   }
 });
@@ -1159,6 +1177,7 @@ function renderOverlays(){
 }
 /* Hisoblash nuqtasi: barcha masofalar shu nuqtadan. GPS bo'lsa aniq joylashuv, bo'lmasa koordinata yoki xaritadan tanlash. */
 let userPickT=0;
+document.addEventListener("click",e=>{ const t=e.target.closest&&e.target.closest("#ftoggle"); if(!t) return; const box=document.getElementById("filtersBox"); if(!box) return; const open=!box.classList.contains("open"); box.classList.toggle("open",open); t.setAttribute("aria-expanded",String(open)); });
 function followUserRegion(){ const nr=userRegion(); if(state.region&&nr&&state.region!==nr.id){ state.region=nr.id; selectRegion(nr); render(); } }
 function setUser(x,y,label,acc){
   const was=state.user?userRegion():null, follow=!!was&&state.region===was.id;
@@ -1173,7 +1192,7 @@ function renderOrigin(){ renderOrigin0(); enhanceSelects(); }
 function renderOrigin0(){
   const u=state.user, ll=toLatLng(u.x,u.y), open=!$("#ocoord")||!$("#ocoord").hidden;
   $("#originBar").innerHTML=`<div class="origin"><div class="ot"><span class="eyebrow">Masofa shu nuqtadan hisoblanadi</span><b>${esc(u.label)}</b>
-    ${u.pending?`<span class="muted">Ruxsat bering yoki shaharni tanlang</span>`:`<span class="muted">${ll.lat.toFixed(5)}, ${ll.lng.toFixed(5)}${u.acc>5?` · ±${Math.round(u.acc)} m`:""}</span>`}</div>
+    ${u.pending?`<span class="muted">Ruxsat bering yoki shaharni tanlang</span>`:`<span class="muted oxy">${ll.lat.toFixed(5)}, ${ll.lng.toFixed(5)}${u.acc>5?` · ±${Math.round(u.acc)} m`:""}</span>`}</div>
     <div class="oa"><button class="btn sm" data-act="geolocate">${ic("locate")} Joylashuvimni aniqlash</button><button class="btn sm" data-act="coord-toggle">${ic("pin")} Koordinata kiritish</button>
       <select class="citysel csel" id="citySel" aria-label="Shaharni tanlang"><option value="">Shaharni tanlang</option>${CITIES.map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join("")}</select></div>
     <form class="ocoord" id="ocoord" hidden novalidate><input class="input" id="ocin" inputmode="decimal" autocomplete="off" placeholder="41.29950, 69.24010" aria-label="Koordinata (kenglik, uzunlik)"><button class="btn btn-accent sm" type="submit">Qo'yish</button><em class="err" id="ocerr"></em></form></div>`;
@@ -1181,7 +1200,7 @@ function renderOrigin0(){
 document.addEventListener("change",e=>{
   if(!e.target||e.target.id!=="citySel"||!e.target.value) return;
   const c=CITIES.concat(TOWNS).find(x=>x.id===e.target.value); if(!c) return;
-  userPickT=Date.now(); setUser(c.x,c.y,`${c.name} markazi`,0); followUserRegion(); flyTo(c.x,c.y,W_MIN,700);
+  userPickT=Date.now(); setUser(c.x,c.y,`${c.name} markazi`,0); followUserRegion(); focusOn(c.x,c.y,W_MIN,700);
 });
 function parseCoord(txt){
   const n=(txt.replace(/[°NSEWnsew]/g," ").match(/-?\d+(?:[.,]\d+)?/g)||[]).map(v=>parseFloat(v.replace(",",".")));
@@ -1216,7 +1235,7 @@ function geolocate(auto){
     const c=pos.coords, w=ll2w(c.longitude,c.latitude);
     setUser(w.x,w.y,"Mening joylashuvim",c.accuracy); useUserArea();
     if(!inUzb(w)) toast("Siz O'zbekiston tashqarisidasiz: masofalar baribir shu nuqtadan hisoblanadi");
-    flyTo(w.x,w.y,W_MIN,700);
+    focusOn(w.x,w.y,W_MIN,700);
   };
   const ipFind=async()=>{
     const ask=async(url,pick)=>{
@@ -1246,7 +1265,7 @@ function geolocate(auto){
       if(!p){ manual(); return; }
       const w=ll2w(p.lng,p.lat);
       setUser(w.x,w.y,p.city?`Taxminiy joy: ${p.city}`:"Taxminiy joylashuv",5000); useUserArea();
-      flyTo(w.x,w.y,Math.min(view.w,14000));
+      focusOn(w.x,w.y,Math.min(view.w,14000));
       toast("Joylashuv taxminiy (internet manzili bo'yicha). Aniqroq nuqta uchun shahar yoki koordinatani tanlang");
     });
   };
@@ -1469,7 +1488,9 @@ function loadMore(){
   ul.insertAdjacentHTML("beforeend",curList.slice(from,state.listLimit).map(r=>cardHtml(r.s,r.d)).join("")+(rest>0?moreLi(Math.min(40,rest)):""));
   armMore();
 }
+function updFilterBtn(){ const b=document.getElementById("fcnt"); if(!b) return; const n=(state.radius?1:0)+(state.minRating?1:0)+(state.openNow?1:0)+(state.sort&&state.sort!=="dist"?1:0); b.textContent=n; b.hidden=!n; }
 function render(){
+  updFilterBtn();
   $("#regionBar").innerHTML=regionBarHtml();
   syncScope(); renderPick(); syncOutside();
   renderCats();
@@ -1498,7 +1519,7 @@ function render(){
   if((q||state.region)&&state.cat==="all"){
     const all=places.filter(p=>state.layers.has(p.t)&&inRegion(p)&&(!q||norm(`${p.name} ${PTYPES[p.t].one} ${p.district} ${p.area||""} ${lang!=="uz"?trText(p.name)+" "+trText(PTYPES[p.t].one)+" "+trText(p.district):""}`).includes(q)))
       .map(p=>({p,d:gdist(p,state.user)})).sort(state.sort==="rating"?(a,b)=>placeRating(b.p).r-placeRating(a.p).r||a.d-b.d:state.sort==="reviews"?(a,b)=>placeRating(b.p).n-placeRating(a.p).n||a.d-b.d:(a,b)=>placeScore(a.p,a.d)-placeScore(b.p,b.d));
-    const lim=state.allPlaces?all.length:24, shown=all.slice(0,lim);
+    const lim=state.allPlaces?all.length:(matchMedia("(max-width:860px)").matches?5:24), shown=all.slice(0,lim);
     $("#placeHits").innerHTML=all.length?`<div class="sec"><div class="subhead"><span>Jamoat joylari</span><span class="muted">${all.length} ta</span></div>
       <ul class="results">${shown.map(r=>placeCardHtml(r.p,r.d)).join("")}</ul>
       ${all.length>lim?`<button class="btn sm" data-act="more-places">Yana ${all.length-lim} tasini ko'rsatish</button>`:""}</div>`
@@ -1596,7 +1617,7 @@ function openPlace(id,opts={}){
   showDetail(`
     <button class="back" data-act="back">${ic("back")} Ro'yxatga qaytish</button>
     <div class="dhead"><span class="dicon sq" style="background:${t.color}">${ic(p.t)}</span>
-      <div class="dtitle"><span class="eyebrow">${t.one}</span><h2>${esc(p.name)}</h2><span class="muted"><span class="rt">★ ${fmtR(placeRating(p).r)}</span> · ${placeRating(p).n} ta baho</span></div></div>
+      <div class="dtitle"><span class="eyebrow">${t.one}</span><h2>${esc(p.name)}</h2><span class="muted"><span class="rt">★ ${fmtR(placeRating(p).r)}</span> · <span>${placeRating(p).n} ta baho</span></span></div></div>
     <p class="desc">${esc(p.desc)}</p>
     ${galleryHtml(p.t,t.color,p.id)}
     <div class="actions">${mapLinks(p)}<button class="btn btn-primary" data-act="route">${ic("route")} Yo'nalish</button><button class="btn" data-act="share">${ic("copy")} Ulashish</button><button class="btn" data-act="rt" data-id="${p.id}" aria-pressed="${ROUTE.includes(p.id)}"><span class="ri">${ROUTE.includes(p.id)?"\u2714":"\u2795"}</span> <span class="rt">${ROUTE.includes(p.id)?"Marshrutda":"Marshrutga"}</span></button><button class="btn" data-act="report" data-id="${p.id}">⚑ Xato haqida</button></div>
@@ -1731,8 +1752,8 @@ svg.addEventListener("pointercancel",endPointer);
 svg.addEventListener("wheel",e=>{e.preventDefault();cancelAnimationFrame(anim);zoomAtScreen(e.clientX,e.clientY,view.w*Math.pow(1.0018,e.deltaY*(e.deltaMode===1?33:1)));},{passive:false});
 /* Safari (Mac trackpad / iPhone) qisish: butun sahifa emas, faqat xarita yaqinlashadi va chegaradan o'tmaydi */
 { const mw=document.getElementById("mapwrap")||svg; let gW=0;
-  mw.addEventListener("gesturestart",e=>{ e.preventDefault(); cancelAnimationFrame(anim); gW=view.w; },{passive:false});
-  mw.addEventListener("gesturechange",e=>{ e.preventDefault(); if(gW&&e.scale>0) zoomAtScreen(e.clientX,e.clientY,gW/e.scale); },{passive:false});
+  mw.addEventListener("gesturestart",e=>{ e.preventDefault(); if(pointers.size) { gW=0; return; } cancelAnimationFrame(anim); gW=view.w; },{passive:false});
+  mw.addEventListener("gesturechange",e=>{ e.preventDefault(); if(gW&&!pointers.size&&e.scale>0) zoomAtScreen(e.clientX,e.clientY,gW/e.scale); },{passive:false});
   mw.addEventListener("gestureend",e=>{ e.preventDefault(); gW=0; },{passive:false});
   mw.addEventListener("wheel",e=>{ if(e.target.closest&&e.target.closest("#map,#layers")) return; if(e.ctrlKey){ e.preventDefault(); cancelAnimationFrame(anim); zoomAtScreen(e.clientX,e.clientY,view.w*Math.pow(1.0018,e.deltaY)); } },{passive:false});
 }
@@ -1763,7 +1784,7 @@ document.addEventListener("submit",e=>{
     const c=parseCoord($("#ocin").value);
     if(!c){ $("#ocerr").textContent="Koordinatani shunday yozing: 41.29950, 69.24010"; return; }
     if(c.bad){ $("#ocerr").textContent="Bu nuqta O'zbekiston hududidan tashqarida ko'rinadi. Tekshiring: kenglik 37–45, uzunlik 56–73."; return; }
-    const w=ll2w(c.lng,c.lat); userPickT=Date.now(); setUser(w.x,w.y,"Kiritilgan koordinata"); followUserRegion(); flyTo(w.x,w.y,W_MIN,700); return;
+    const w=ll2w(c.lng,c.lat); userPickT=Date.now(); setUser(w.x,w.y,"Kiritilgan koordinata"); followUserRegion(); focusOn(w.x,w.y,W_MIN,700); return;
   }
   if(e.target.id!=="revForm")return;
   e.preventDefault();
@@ -1820,9 +1841,9 @@ document.addEventListener("click",e=>{
   if(a==="back") showList();
   else if(a==="zoom-in"){ if(view.w<=W_MIN+1){ toast("Eng yaqin ko'rinish"); } else flyTo(view.x+view.w/2,view.y+view.h/2,view.w/1.8,260); }
   else if(a==="zoom-out") flyTo(view.x+view.w/2,view.y+view.h/2,view.w*1.8,260);
-  else if(a==="locate") flyTo(state.user.x,state.user.y,W_MIN,view.w>40000?900:500);
+  else if(a==="locate") focusOn(state.user.x,state.user.y,W_MIN,view.w>40000?900:500);
   else if(a==="country") fitPoints(UZB,1.08);
-  else if(a==="to-tashkent"){ showList(); flyTo(state.user.x,state.user.y,W_MIN,800); }
+  else if(a==="to-tashkent"){ showList(); focusOn(state.user.x,state.user.y,W_MIN,800); }
   else if(a==="share") shareThis();
   else if(a==="fav") toggleFav(act.dataset.id);
   else if(a==="cmp") cmpToggle(act.dataset.id);
@@ -1868,7 +1889,7 @@ $("#sort").addEventListener("change",e=>{ state.sort=e.target.value; render(); }
 /* ---------- ishga tushirish ---------- */
 let initPending=false; // sahifa ochilganda xarita hali o'lchamsiz bo'lsa, boshlang'ich ko'rinish o'lcham kelganda qo'yiladi
 function measure(){ const r=svg.getBoundingClientRect(); const cx=view.x+view.w/2, cy=view.y+view.h/2, k=pxW?view.w/pxW:14; pxW=Math.max(1,r.width); pxH=Math.max(1,r.height); sizeReal();
-  if(initPending&&r.width>=50){ initPending=false; setCenter(state.user.x,state.user.y,state.user.pending?clamp(pxW*5.5,3200,6500):W_MIN); } else setCenter(cx,cy,k*pxW); applyView(); }
+  if(initPending&&r.width>=50){ initPending=false; const w0=state.user.pending?clamp(pxW*5.5,3200,6500):W_MIN; setCenter(state.user.x,state.user.y+phoneShiftPx()*w0/(pxW||1),w0); } else setCenter(cx,cy,k*pxW); applyView(); }
 
 /* ---------- tillar: O'zbekcha (asl), English, Русский, Français, Deutsch ----------
    Sahifadagi har bir matn (va placeholder/title/aria-label) asl o'zbekcha ko'rinishida saqlanadi va lug'at bo'yicha almashtiriladi.
@@ -1968,6 +1989,16 @@ RD(/^(.+) ichida jamoat joyi yo'q\.$/,m=>({en:`No public places within ${m[1]}.`
 RD(/^(.+) ichida$/,m=>({en:`within ${m[1]}`,ru:`в пределах ${m[1]}`,fr:`à moins de ${m[1]}`,de:`innerhalb von ${m[1]}`}));
 RD(/^Nusxalandi: (.+)$/,m=>({en:`Copied: ${m[1]}`,ru:`Скопировано: ${m[1]}`,fr:`Copié : ${m[1]}`,de:`Kopiert: ${m[1]}`}));
 R(/^Hisoblash nuqtasi: (.+)$/,m=>({en:`Distance origin: ${m[1]}`,ru:`Точка отсчёта: ${m[1]}`,fr:`Point de départ : ${m[1]}`,de:`Ausgangspunkt: ${m[1]}`}));
+/* qo'shimcha dinamik matnlar (joylashuv, taqqoslash, marshrut, jadval) */
+R(/^(.+) markazi$/,m=>{ if(!CITIES.concat(TOWNS).some(c=>c.name===m[1])) return null; const N=nm(m[1]); return {en:`${N} center`,ru:`${N} (центр)`,fr:`Centre de ${N}`,de:`Zentrum ${N}`}; });
+R(/^Taxminiy joy: (.+)$/,m=>{const x=nm(m[1]);return {en:`Approximate location: ${x}`,ru:`Примерное местоположение: ${x}`,fr:`Position approximative : ${x}`,de:`Ungefährer Standort: ${x}`};});
+R(/^(.+) ni olib tashlash$/,m=>({en:`Remove ${m[1]}`,ru:`Убрать: ${m[1]}`,fr:`Retirer ${m[1]}`,de:`${m[1]} entfernen`}));
+R(/^Marshrut: (.+)$/,m=>({en:`Route: ${m[1]}`,ru:`Маршрут: ${m[1]}`,fr:`Itinéraire : ${m[1]}`,de:`Route: ${m[1]}`}));
+R(/^Marshrutga qo'shildi: (\d+)-joy$/,m=>({en:`Added to route: stop ${m[1]}`,ru:`Добавлено в маршрут: точка ${m[1]}`,fr:`Ajouté à l'itinéraire : étape ${m[1]}`,de:`Zur Route hinzugefügt: Stopp ${m[1]}`}));
+R(/^Taqqoslashga qo'shish \((\d)\/3\)$/,m=>({en:`Add to comparison (${m[1]}/3)`,ru:`Добавить к сравнению (${m[1]}/3)`,fr:`Ajouter à la comparaison (${m[1]}/3)`,de:`Zum Vergleich hinzufügen (${m[1]}/3)`}));
+R(/^Yana (\d+) ta tanlang$/,m=>({en:`Pick ${m[1]} more`,ru:`Выберите ещё ${m[1]}`,fr:`Choisissez-en encore ${m[1]}`,de:`Noch ${m[1]} wählen`}));
+R(/^(Dushanba|Seshanba|Chorshanba|Payshanba|Juma|Shanba|Yakshanba) \(bugun\)$/,m=>{const d=trText(m[1]);return {en:`${d} (today)`,ru:`${d} (сегодня)`,fr:`${d} (aujourd'hui)`,de:`${d} (heute)`};});
+R(/^👍 Foydali(?: (\d+))?$/,m=>{const n=m[1]?` ${m[1]}`:"";return {en:`👍 Helpful${n}`,ru:`👍 Полезно${n}`,fr:`👍 Utile${n}`,de:`👍 Hilfreich${n}`};});
 /* joy va muassasa nomlari */
 NR(/^(.+) tumani hokimligi$/,N=>({en:`${N} District Administration`,ru:`Хокимият района ${N}`,fr:`Mairie du district de ${N}`,de:`Bezirksverwaltung ${N}`}));
 NR(/^(.+) viloyati hokimligi$/,N=>({en:`${N} Regional Administration`,ru:`Областной хокимият: ${N}`,fr:`Administration régionale de ${N}`,de:`Gebietsverwaltung ${N}`}));
@@ -2585,7 +2616,7 @@ function cmpOpen(){
     ["O'rtacha narx",(s,i)=>avg[i]!=null?`<b class="${bestP!=null&&avg[i]===bestP?"cmp-best":""}">${fmtSum(avg[i])}</b>`:"-"],
     ["Tuman",s=>esc(s.district||"-")],
     ["Telefon",s=>esc(s.phone||"-")],
-    ["Narxlar",s=>s.prices&&s.prices.length?s.prices.slice(0,3).map(([n,p])=>`${esc(n)}: <b>${fmtSum(p)}</b>`).join("<br>"):"-",true]
+    ["Narxlar",s=>s.prices&&s.prices.length?s.prices.slice(0,3).map(([n,p])=>`<span>${esc(n)}</span>: <b>${fmtSum(p)}</b>`).join("<br>"):"-",true]
   ];
   const win=[iR>=0&&bestR>0?`★ Eng yuqori reyting: <b>${esc(list[iR].name)}</b>`:"",`⌖ Eng yaqin: <b>${esc(list[iD].name)}</b>`,iP>=0?`₸ Eng arzon (o'rtacha): <b>${esc(list[iP].name)}</b>`:""].filter(Boolean).map(x=>`<li>${x}</li>`).join("");
   const base=list[0].cat, sim=CMP.length<3?services.filter(s=>s.cat===base&&!CMP.includes(s.id)&&s.count>=5).map(s=>({s,d:gdist(s,state.user)})).sort((a,b)=>b.s.rating-a.s.rating||a.d-b.d).slice(0,3):[];
@@ -2760,7 +2791,7 @@ drawBase(); drawCountry(); renderLayers(); renderOrigin();
 const r0=svg.getBoundingClientRect(); pxW=Math.max(1,r0.width); pxH=Math.max(1,r0.height); sizeReal(); readColors();
 // boshlang'ich ko'rinish: Toshkent markazi, binolar ko'rinadigan masshtabda
 initPending=r0.width<50;
-setCenter(state.user.x,state.user.y,state.user.pending?clamp(pxW*5.5,3200,6500):W_MIN);
+{ const w0=state.user.pending?clamp(pxW*5.5,3200,6500):W_MIN; setCenter(state.user.x,state.user.y+phoneShiftPx()*w0/(pxW||1),w0); }
 { const r0=userRegion(); state.region=r0.id; selectRegion(r0); }   // boshlanishda faqat foydalanuvchi turgan hudud
 render();
 if("ResizeObserver" in window) new ResizeObserver(measure).observe(svg); else addEventListener("resize",measure);
@@ -2788,9 +2819,9 @@ setTimeout(()=>idle(()=>{ try{
   const hd=document.createElement("div"); hd.className="sheet-h"; hd.setAttribute("role","button"); hd.setAttribute("aria-label","Panelni ochish yoki yopish"); hd.innerHTML="<i></i>"; panel.prepend(hd);
   let idx=1, cur=0;
   const pts=()=>{ const H=app.clientHeight; return [Math.min(250,H*.36),H*.52,H-6]; };
-  function set(px,anim){ cur=px; const H=app.clientHeight; app.style.setProperty("--sh",Math.round(px)+"px"); panel.style.transition=anim?"height .28s cubic-bezier(.2,.8,.2,1)":"none"; app.dataset.snap=px>H-40?"full":px>H*.4?"half":"peek"; }
+  function set(px,anim){ cur=px; const H=app.clientHeight; app.style.setProperty("--sh",Math.round(px)+"px"); if(!drag) app.style.setProperty("--mb",Math.round(px>H-40?pts()[1]:px)+"px"); panel.style.transition=anim?"height .28s cubic-bezier(.2,.8,.2,1)":"none"; app.dataset.snap=px>H-40?"full":px>H*.4?"half":"peek"; }
   function go(i){ idx=i; set(pts()[i],true); }
-  function apply(){ if(mq.matches) go(idx); else { app.style.removeProperty("--sh"); delete app.dataset.snap; panel.style.transition=""; } }
+  function apply(){ if(mq.matches) go(idx); else { app.style.removeProperty("--sh"); app.style.removeProperty("--mb"); delete app.dataset.snap; panel.style.transition=""; } }
   let sy=0,sh=0,drag=false,moved=false;
   hd.addEventListener("pointerdown",e=>{ drag=true; moved=false; sy=e.clientY; sh=cur; try{hd.setPointerCapture(e.pointerId);}catch(_){} });
   hd.addEventListener("pointermove",e=>{ if(!drag) return; const dy=sy-e.clientY; if(Math.abs(dy)>4) moved=true; const H=app.clientHeight; set(Math.max(110,Math.min(H-6,sh+dy)),false); });

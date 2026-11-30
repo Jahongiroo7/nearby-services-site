@@ -1026,3 +1026,40 @@ html.has-rt:has(#cmpBar) .panel{padding-bottom:calc(240px + env(safe-area-inset-
 .dist.pdist{display:flex;flex-direction:column;align-items:flex-end;gap:4px}
 .dist.pdist .rt{font-size:12px;white-space:nowrap}
 .dist.pdist .rt .cnt{font-weight:600;color:var(--muted)}
+
+/* ===== Telefon: soddaroq va qulayroq ===== */
+.ftoggle{display:none}
+@media (max-width:860px){
+  /* xaritadagi takroriy "Viloyat / Davlat" tugmasi (pastki panelda bor) va +/− (ikki barmoq bilan yaqinlashtiriladi) olib tashlandi */
+  .mapscope.scope.sw{display:none}
+  .zoom [data-act="zoom-in"],.zoom [data-act="zoom-out"]{display:none}
+  /* joylashuv kartasi ixcham: koordinata raqamlari va qo'lda kiritish yashirin (xaritada nuqta bosib "Joylashuvim shu yerda" tanlash mumkin) */
+  .origin{padding:10px 12px;gap:8px}
+  .origin .oxy,.origin [data-act="coord-toggle"]{display:none}
+  .origin .oa{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px}
+  .origin .oa .btn,.origin .oa .csel,.origin .oa .cselb{min-height:42px}
+  /* filtrlar bitta tugma ortida: bosilganda ochiladi */
+  .ftoggle{display:inline-flex;align-items:center;gap:8px;min-height:40px;margin:0 0 12px}
+  .ftoggle .fcnt{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 6px;border-radius:99px;background:var(--primary);color:var(--primary-ink);font-size:12px}
+  .ftoggle .fcnt[hidden]{display:none}
+  .filters:not(.open){display:none}
+  /* barmoq uchun kattaroq tugmalar */
+  .chip{height:38px}
+  .seg button{min-height:36px}
+}
+@media (max-width:860px){
+  /* "Xaritada" yozuvi (tugma emas) joy egallamasin: ko'proq qatlam tugmasi ko'rinadi */
+  #layers .lchip.lead{display:none}
+  /* ikki tugma teng: uzun yozuv ikki qatorga bo'linadi, qirqilmaydi */
+  .origin .oa{grid-template-columns:1fr 1fr}
+  .origin .oa .btn{white-space:normal;line-height:1.15;text-align:left;justify-content:flex-start}
+  /* taqqoslash / marshrut panellari ixchamroq */
+  .cmp-bar{padding:5px 5px 5px 10px;gap:6px}
+  .cmp-bar .btn{height:34px}
+}
+@media (max-width:860px){
+  /* xarita panel ostiga kirmaydi: faqat ko'rinib turgan qism (panelning yumaloq burchagi ostiga biroz kiradi) */
+  .mapwrap{bottom:calc(var(--mb,50%) - 26px)}
+  .scalebar,.osmattr{bottom:36px}
+}
+@media (max-width:860px){ .origin .oa .selbtn{padding:0 8px 0 12px;gap:4px} .origin .oa .selbtn svg.i{width:16px;height:16px} }
