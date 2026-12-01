@@ -1063,3 +1063,25 @@ html.has-rt:has(#cmpBar) .panel{padding-bottom:calc(240px + env(safe-area-inset-
   .scalebar,.osmattr{bottom:36px}
 }
 @media (max-width:860px){ .origin .oa .selbtn{padding:0 8px 0 12px;gap:4px} .origin .oa .selbtn svg.i{width:16px;height:16px} }
+/* qidiruv takliflaridagi toifa belgisi (qidiruv maydoni ikonkasi qoidasi unga tegmasin) */
+.search .sg-ic svg.i{position:static;transform:none;color:#fff;width:18px;height:18px}
+@media (max-width:640px){
+  /* taqqoslash: ikki xizmat ekranga sig'adi (uchinchisi bo'lsa yon tomonga suriladi) */
+  .cmp-t{min-width:0;font-size:12px}
+  .cmp-t th,.cmp-t td{padding:8px 8px}
+  .cmp-t thead th{min-width:110px}
+  .cmp-t thead th:first-child,.cmp-t tbody th{min-width:0;width:74px;white-space:normal}
+}
+@media (max-width:860px){
+  /* xizmat sahifasidagi tugmalar ikki ustunda tekis turadi */
+  #viewDetail .actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  #viewDetail .actions>*{width:100%;min-width:0;justify-content:center}
+}
+@media (max-width:640px){
+  /* taqqoslash sarlavhasidagi tugmalar kichikroq va qatorga sig'adi: ikki xizmat yonma-yon ko'rinadi */
+  .cmp-t thead th{min-width:0}
+  .cmp-t .cmp-btns{display:flex;flex-wrap:wrap;gap:4px}
+  .cmp-t .cmp-btns .btn{height:30px;padding:0 8px;font-size:12px;min-width:0}
+  .cmp-t .cmp-logo svg{width:40px;height:40px}
+}
+@media (max-width:640px){ .cmp-t td,.cmp-t td *{white-space:normal!important;overflow-wrap:anywhere} .cmp-t thead th b{font-size:12.5px} }

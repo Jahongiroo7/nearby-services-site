@@ -1161,7 +1161,7 @@ function checkMarkerWindow(k){
 function renderOverlays(){
   markersDirty=true;
   const u=state.user;
-  $("#gUser").innerHTML=(u.acc>5?`<circle class="acc" cx="${u.x}" cy="${u.y}" r="${u.acc}"/>`:"")+`<g class="user" data-sx="${u.x}" data-sy="${u.y}"><circle class="pulse" r="24"/><circle class="dot" r="8"/><text class="lbl" x="14" y="-10">Siz</text></g>`;
+  $("#gUser").innerHTML=u.pending?"":(u.acc>5?`<circle class="acc" cx="${u.x}" cy="${u.y}" r="${u.acc}"/>`:"")+`<g class="user" data-sx="${u.x}" data-sy="${u.y}"><circle class="pulse" r="24"/><circle class="dot" r="8"/><text class="lbl" x="14" y="-10">Siz</text></g>`;
   { const lat=ORIGIN.lat-(u.y-ORIGIN.y)/111000, rm=state.radius*1000, rx=rm*83900/(111320*Math.cos(lat*RAD)), ry=rm*111000/111195;
     $("#gRadius").innerHTML=state.radius?`<ellipse class="radius" cx="${u.x}" cy="${u.y}" rx="${rx.toFixed(1)}" ry="${ry.toFixed(1)}"/>`:""; }
   const t=selectedPoint();
@@ -2549,7 +2549,7 @@ function sgShow(){
   html+=items.map((it,i)=>{
     const id='sg-'+i;
     if(it.k==="recent") return `<div class="sg-i" role="option" id="${id}" data-i="${i}"><span class="sg-ic">↺</span><span class="sg-t">${esc(it.t)}</span><button type="button" class="sg-x" data-rx="${i}" aria-label="Olib tashlash">×</button></div>`;
-    if(it.k==="cat") return `<div class="sg-i" role="option" id="${id}" data-i="${i}"><span class="sg-ic" style="background:${CATS[it.cat].color}"></span><span class="sg-t">Toifa: <b>${esc(it.t)}</b></span></div>`;
+    if(it.k==="cat") return `<div class="sg-i" role="option" id="${id}" data-i="${i}"><span class="sg-ic" style="background:${CATS[it.cat].color}">${ic(it.cat)}</span><span class="sg-t">Toifa: <b>${esc(it.t)}</b></span></div>`;
     const s=it.s, c=CATS[s.cat];
     return `<div class="sg-i" role="option" id="${id}" data-i="${i}"><span class="sg-ic logo">${serviceLogo(s)}</span><span class="sg-t"><b>${esc(s.name)}</b><small>${c.label} · ${esc(s.district||"")}</small></span><span class="sg-d">${fmtKm(it.d)}</span></div>`;
   }).join("");
