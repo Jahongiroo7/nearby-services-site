@@ -92,7 +92,9 @@ const PTYPES = {
   school:{label:"Maktablar",one:"Maktab",color:"#0369a1",hours:"Du–Sh, 08:00–18:00"},
   kinder:{label:"Bog'chalar",one:"Bog'cha (DMTT)",color:"#c026d3",hours:"Du–Ju, 07:00–19:00"},
   airport:{label:"Aeroport",one:"Aeroport",color:"#334155",hours:"Har kuni, 24 soat"},
-  museum:{label:"Muzeylar",one:"Muzey",color:"#7f1d1d",hours:"Se–Ya, 10:00–17:00"}
+  museum:{label:"Muzeylar",one:"Muzey",color:"#7f1d1d",hours:"Se–Ya, 10:00–17:00"},
+  med:{label:"Shifoxonalar",one:"Shifoxona",color:"#dc2626",hours:""},
+  bank:{label:"Banklar",one:"Bank",color:"#0f766e",hours:""}
 };
 const DAYS = ["Du","Se","Ch","Pa","Ju","Sh","Ya"];
 const DAYS_FULL = ["dushanba","seshanba","chorshanba","payshanba","juma","shanba","yakshanba"];
@@ -415,8 +417,10 @@ function daysText(days){
   if(days.join()==="0,1,2,3,4") return "Du–Ju";
   return days.map(d=>DAYS[d]).join(", ");
 }
-function hoursText(s){ return s.h24 ? "Har kuni, 24 soat" : `${daysText(s.days)}, ${s.open}–${s.close}`; }
+function hoursText(s){ if(s.noHours) return s.hoursRaw?esc(s.hoursRaw):"Noma'lum"; return s.h24 ? "Har kuni, 24 soat" : `${daysText(s.days)}, ${s.open}–${s.close}`; }
+const stCls=st=>st.unknown?"new":st.open?(st.soon?"soon":"open"):"closed";
 function status(s){
+  if(s.noHours) return {open:false,unknown:true,text:"Ish vaqti noma'lum"};
   if(s.h24) return {open:true,text:"24/7 ochiq"};
   const now=new Date(), d=(now.getDay()+6)%7, m=now.getHours()*60+now.getMinutes();
   const o=toMin(s.open), c=toMin(s.close);
@@ -437,7 +441,7 @@ function closeWarn(s,st,tr){
   return "";
 }
 function starsHtml(n){const r=Math.round(n);return `<span class="stars" aria-label="${fmtR(n)} yulduz">${"★".repeat(r)}<span class="off">${"★".repeat(5-r)}</span></span>`;}
-function ratingHtml(s){return s.count ? `<span class="rt"><span class="star">★</span>${fmtR(s.rating)} <span class="muted">(${s.count})</span></span>` : `<span class="pill new">Yangi</span>`;}
+function ratingHtml(s){return s.count ? `<span class="rt"><span class="star">★</span>${fmtR(s.rating)} <span class="muted">(${s.count})</span></span>` : s.osm ? `<span class="muted">Baho yo'q</span>` : `<span class="pill new">Yangi</span>`;}
 /* Yo'l ma'lumoti bo'lmagan uzoq masofalar uchun taxminiy model: yo'l uzunligi to'g'ri chiziqdan ~25-35% ko'p, tezlik masofaga qarab o'zgaradi. */
 const roadKm=m=>m*(m<3000?1.35:m<30000?1.3:1.25);
 function driveMin(m){const r=roadKm(m)/1000;return (Math.min(r,6)/25+Math.min(Math.max(r-6,0),40)/50+Math.max(r-46,0)/75)*60;}
@@ -648,10 +652,47 @@ function makeBuildingGen(a){
     for(let i=0;i<todo.length;i++){ if(i>0&&deadline&&performance.now()>deadline){ l.pending=true; break; } l.push(cell(todo[i][0],todo[i][1])); }
     return l;};
 }
+/* Haqiqiy binolar va yer maydonlari (OpenStreetMap): binolar 6 km lik kataklarda, faqat yaqinlashganda yuklanadi.
+   Bunday ma'lumoti bor viloyatda bino o'ylab chizilmaydi: manbada yo'q joy bo'sh qoladi. */
+const BLD_IDX=(window.NS_DATA&&window.NS_DATA.bldIdx)||{}, BLD_VER="1", bldState={}, bldPath={}, landPath={};
+function hasRealBld(a){ const rid=a.rid||(regionAt({x:(a.bbox[0]+a.bbox[2])/2,y:(a.bbox[1]+a.bbox[3])/2})||{}).id; return !!BLD_IDX[rid]; }
+function loadData(key,src,done){
+  if(bldState[key]) return; bldState[key]=1;
+  const sc=document.createElement("script"); sc.src=`${src}?v=${BLD_VER}`; sc.async=true;
+  sc.onload=()=>{ done(); queueReal(true); }; sc.onerror=()=>{ bldState[key]=0; sc.remove(); }; document.head.appendChild(sc);
+}
+/* Juda katta bitta Path2D telefonda sekin chiziladi: ko'pburchaklar joylashuvi bo'yicha kichik bo'laklarga ajratiladi,
+   faqat ko'rinib turganlari chiziladi */
+function polyChunks(list,cell){
+  const m=new Map();
+  for(const a of list){ let x=a[0],y=a[1],x0=x,y0=y,x1=x,y1=y; for(let i=2;i<a.length;i+=2){ x+=a[i]; y+=a[i+1]; if(x<x0)x0=x; else if(x>x1)x1=x; if(y<y0)y0=y; else if(y>y1)y1=y; }
+    const key=Math.floor(a[0]/cell)+","+Math.floor(a[1]/cell); let g=m.get(key); if(!g){ g={p:new Path2D(),x0,y0,x1,y1}; m.set(key,g); }
+    walkP(g.p,a,true); if(x0<g.x0)g.x0=x0; if(y0<g.y0)g.y0=y0; if(x1>g.x1)g.x1=x1; if(y1>g.y1)g.y1=y1; }
+  return [...m.values()];
+}
+function drawLandAndBuildings(ctx,k){
+  if(k>=90||window.NS_ADMIN_ONLY) return false;
+  const vx0=view.x, vy0=view.y, vx1=view.x+view.w, vy1=view.y+view.h; let any=false;
+  for(const rid in BLD_IDX){ const ix=BLD_IDX[rid], bb=ix.bbox; if(bb[2]<vx0||bb[0]>vx1||bb[3]<vy0||bb[1]>vy1) continue;
+    const L=landPath[rid];
+    if(!L) loadData("land-"+rid,`js/data/bld/${rid}_land.js`,()=>{ const d=window.NS_DATA.land[rid]; const o={}; for(const t in d) o[t]=polyChunks(d[t],5000); landPath[rid]=o; delete window.NS_DATA.land[rid]; });
+    else { any=true; const fill=(list,col,al)=>{ ctx.globalAlpha=al; ctx.fillStyle=col; for(const g of list) if(g.x1>=vx0&&g.x0<=vx1&&g.y1>=vy0&&g.y0<=vy1&&(k<25||g.x1-g.x0>20*k||g.y1-g.y0>20*k)) ctx.fill(g.p); };
+      fill(L.farm,RC.park,.34); fill(L.res,"#8aa0c8",.13); fill(L.ind,"#9a8fb0",.2); fill(L.green,RC.park,.85); fill(L.pitch,RC.pitch,1); ctx.globalAlpha=1; }
+    if(k>=11) continue;
+    const S=ix.cell, keys=ix.set||(ix.set=new Set(ix.keys));
+    for(let i=Math.floor((vx0-200)/S);i<=Math.floor(vx1/S);i++) for(let j=Math.floor((vy0-200)/S);j<=Math.floor(vy1/S);j++){
+      const key=i+"_"+j; if(!keys.has(key)) continue;
+      const p=bldPath[key];
+      if(!p){ loadData("b-"+key,`js/data/bld/${rid}_${key}.js`,()=>{ bldPath[key]=polyChunks(window.NS_DATA.bld[key],500); delete window.NS_DATA.bld[key]; }); continue; }
+      any=true; ctx.fillStyle=RC.bldg; ctx.strokeStyle=RC.bldgEdge; ctx.lineWidth=.9*k;
+      for(const g of p) if(g.x1>=vx0&&g.x0<=vx1&&g.y1>=vy0&&g.y0<=vy1){ ctx.fill(g.p); if(k<3) ctx.stroke(g.p); } }
+  }
+  return any;
+}
 function areaPaths(a){
   if(a._p) return a._p;
   const by={}; a.r.forEach(([c,,d])=>(by[c]=by[c]||[]).push(d));
-  const needGen=!a.b&&a.r.some(r=>r[0] in HALF_W), det=!!a.b||needGen;
+  const roads=!a.b&&a.r.some(r=>r[0] in HALF_W), needGen=roads&&!hasRealBld(a), det=!!a.b||roads;
   const P={detail:det,gen:null,needGen,b:polyP(a.b),g:polyP(a.g),p:polyP(a.p),w:polyP(a.w),wl:lineP(a.wl),r:{},labels:[]};
   P.by=by;   // yo'l yo'llari (Path2D) sinf bo'yicha drawReal'da kadr byudjeti bilan quriladi
   const ord={major:0,sec:1,ter:2,min:3};
@@ -664,6 +705,39 @@ function areaPaths(a){
 let HW=null;
 // [sinf, eni (m), min eni (px), rang, shu masshtabdan (m/px) yaqinda ko'rinadi]
 const ROAD_STYLE=[["foot",2.5,.7,"edge",3],["svc",5,1,"road",5],["min",9,1.4,"road",13],["ter",13,2,"road",28],["sec",17,2.6,"major",40],["major",24,3.2,"major",40],["rail",4,1.3,"rail",40]];
+/* Haqiqiy geografiya: daryo, kanal, suv havzalari, tuman chegaralari va aholi punktlari nomlari */
+let GEO=null;
+function geoPaths(){
+  if(GEO) return GEO;
+  const w=a=>{ const o=[]; let x=a[0],y=a[1]; for(let i=0;;){ const p=ll2w(x/1e5,y/1e5); o.push(Math.round(p.x),Math.round(p.y)); i+=2; if(i>=a.length) break; x+=a[i]; y+=a[i+1]; } for(let i=o.length-2;i>=2;i-=2){ o[i]-=o[i-2]; o[i+1]-=o[i-1]; } return o; };
+  return GEO=Object.values(REALDATA).map(({geo:g})=>({
+    water:polyP(g.w.map(w)), rivers:lineP(g.rv.map(r=>w(r[1]))), canals:lineP(g.cn.map(r=>w(r[1]))),
+    border:polyP(g.d.flatMap(d=>d[1].map(w))),
+    districts:g.d.map(([name,rs])=>{ const pts=decPts(w(rs.slice().sort((a,b)=>b.length-a.length)[0])); let A=0,cx=0,cy=0; for(let i=0,j=pts.length-1;i<pts.length;j=i++){ const f=pts[j][0]*pts[i][1]-pts[i][0]*pts[j][1]; A+=f; cx+=(pts[j][0]+pts[i][0])*f; cy+=(pts[j][1]+pts[i][1])*f; } return {name,x:cx/(3*A),y:cy/(3*A)}; }),
+    places:g.v.map(([name,lat,lng,rank])=>{ const p=ll2w(lng,lat); return {name,x:p.x,y:p.y,rank}; }).sort((a,b)=>b.rank-a.rank)
+  }));
+}
+function drawGeoWater(ctx,k){
+  if(k>=500) return;
+  for(const g of geoPaths()){ ctx.fillStyle=RC.water; ctx.fill(g.water); ctx.strokeStyle=RC.water;
+    ctx.lineWidth=Math.max(60,1.8*k); ctx.stroke(g.rivers); if(k<70){ ctx.lineWidth=Math.max(9,1*k); ctx.stroke(g.canals); } }
+}
+function drawGeoBorders(ctx,k){
+  if(k>=700) return;
+  for(const g of geoPaths()){ ctx.setLineDash([6*k,5*k]); ctx.strokeStyle="rgba(255,255,255,.62)"; ctx.lineWidth=1.2*k; ctx.stroke(g.border); ctx.setLineDash([]); }
+}
+function drawGeoLabels(ctx,k,dpr){
+  if(k>=400) return;
+  ctx.setTransform(dpr,0,0,dpr,0,0); ctx.textAlign="center"; ctx.textBaseline="middle"; ctx.lineJoin="round"; ctx.lineWidth=3.5; ctx.strokeStyle="rgba(0,0,0,.55)"; ctx.fillStyle="#ffffff";
+  const placed=[];
+  const put=(name,x,y,font)=>{ const sx=(x-view.x)/k, sy=(y-view.y)/k; if(sx<-60||sx>pxW+60||sy<-20||sy>pxH+20) return;
+    ctx.font=`${font} ${realFont}`; const t=lang==="uz"?name:trText(name), r=ctx.measureText(t).width/2+4;
+    if(placed.some(p=>Math.abs(p[0]-sx)<r+p[2]&&Math.abs(p[1]-sy)<15)) return; placed.push([sx,sy,r]); ctx.strokeText(t,sx,sy); ctx.fillText(t,sx,sy); };
+  for(const g of geoPaths()){
+    if(k>=45) for(const d of g.districts) put(d.name,d.x,d.y,"700 12px");
+    if(k<150) for(const p of g.places) if(p.rank||k<45) put(p.name,p.x,p.y+(k<3?0:12*k),p.rank?"700 12px":"500 11px");
+  }
+}
 function drawReal(){
   const ctx=rctx, dpr=rc.width/pxW, k=view.w/pxW;
   lastDrawT=performance.now(); drawnView={x:view.x,y:view.y,w:view.w}; rc.style.transform="";
@@ -690,7 +764,9 @@ function drawReal(){
   ctx.strokeStyle=k>40?RC.far:RC.major; ctx.lineWidth=(k>40?2:hwW*.9)*k; ctx.stroke(HW.sec); ctx.lineWidth=(k>40?3:hwW*1.3)*k; ctx.stroke(HW.major);
   }; drawHW();
   ctx.globalAlpha=1;
-  let any=REAL.hw.length>0;
+  const real=drawLandAndBuildings(ctx,k);
+  drawGeoWater(ctx,k);
+  let any=REAL.hw.length>0||real;
   if(k<(LOC?90:40)) for(const a of REAL_AREAS){
     const bb=a.bbox; if(bb[2]<vx0||bb[0]>vx1||bb[3]<vy0||bb[1]>vy1) continue;
     const P=areaPaths(a); any=true;
@@ -723,6 +799,7 @@ function drawReal(){
       ctx.fillStyle=g; ctx.fillRect(-1,-1,2,2); ctx.restore();
       ctx.save(); ctx.beginPath(); ctx.rect(bb[0],bb[1],bb[2]-bb[0],bb[3]-bb[1]); ctx.clip(); drawHW(); ctx.restore(); ctx.restore(); }
   }
+  drawGeoBorders(ctx,k);
   ctx.restore();
   if(LP){ ctx.setLineDash([]); ctx.lineJoin="round"; ctx.strokeStyle="rgba(0,0,0,.38)"; ctx.lineWidth=4.4*k; ctx.stroke(LP);
     ctx.strokeStyle="#ffffff"; ctx.lineWidth=2.2*k; ctx.stroke(LP); }
@@ -730,6 +807,7 @@ function drawReal(){
   $("#osmattr").hidden=!any;
   if(k<3.4){ ctx.setTransform(dpr,0,0,dpr,0,0); const placed=[], seen={};
     for(const a of REAL_AREAS){ const bb=a.bbox; if(bb[2]<vx0||bb[0]>vx1||bb[3]<vy0||bb[1]>vy1) continue; drawRealLabels(ctx,k,areaPaths(a).labels,placed,seen); } }
+  drawGeoLabels(ctx,k,dpr);
   if(pend) queueReal(true); else if(k<11) prefetchCells();
 }
 // ekran atrofidagi binolarni bo'sh vaqtda oldindan tayyorlash: tez surganda ham binolar kech chiqmaydi
@@ -999,13 +1077,14 @@ const TOWN_LIST={
 };
 const TOWNS=[];
 Object.entries(TOWN_LIST).forEach(([rid,arr])=>arr.forEach(([name,lng,lat])=>TOWNS.push({id:"t"+TOWNS.length,name,rid,town:true,lng,lat,...ll2w(lng,lat)})));
+const REALDATA=(window.NS_DATA&&window.NS_DATA.real)||{};
 const CITY_LABELS=[]; // shahar ichidagi mahalla nomlari (Toshkentdagi tuman yozuvlari kabi)
 function buildCity(c,f=1){
-  const real=!!realAreaAt(c.x,c.y);   // haqiqiy ko'chalar bor: sxematik ko'cha/park/kanal faqat ma'lumot uchun saqlanadi, chizilmaydi
+  const own=!!REALDATA[regionOfCity(c).id], real=own||!!realAreaAt(c.x,c.y);   // haqiqiy ko'chalar bor: sxematik ko'cha/park/kanal faqat ma'lumot uchun saqlanadi, chizilmaydi
   const rot=rnd()*Math.PI, streets=STREETS;
   const mh=[...MAHALLA];
   for(let i=0;i<5;i++){ const a=rot+i*1.257+range(-.3,.3), r=range(1600,4200)*f, ni=Math.floor(rnd()*mh.length);
-    CITY_LABELS.push({x:Math.round(c.x+Math.cos(a)*r),y:Math.round(c.y+Math.sin(a)*r),name:mh.splice(ni,1)[0]}); }
+    if(!own) CITY_LABELS.push({x:Math.round(c.x+Math.cos(a)*r),y:Math.round(c.y+Math.sin(a)*r),name:mh.splice(ni,1)[0]}); }
   streets.forEach((name,i)=>{
     const a=rot+i*2*Math.PI/streets.length+range(-.2,.2), L=range(7000,9000)*f, pts=[];
     for(let t=0;t<=4;t++){const r=L*t/4, w=t>0&&t<4?range(-300,300)*f:0;pts.push([Math.round(c.x+Math.cos(a)*r-Math.sin(a)*w),Math.round(c.y+Math.sin(a)*r+Math.cos(a)*w)]);}
@@ -1060,6 +1139,27 @@ REGIONS.forEach(r=>{
     const s=makeService(CAT_KEYS[made%6],x,y,h.name); s.region=r.id; s.district=nh.name;
     services.push(s); (myReviews[s.id]||[]).forEach(rv=>applyReview(s,rv)); made++;
   }
+});
+
+/* ===== Haqiqiy ma'lumotli viloyatlar (OpenStreetMap): to'qima xizmat va joylar olib tashlanadi, o'rniga faqat haqiqiylari qo'yiladi.
+   Baho, narx, telefon, ish vaqti o'ylab topilmaydi: manbada yo'q bo'lsa, "noma'lum" ko'rsatiladi. */
+const OSM_DAYS={"Mo-Su":ALL,"Mo-Sa":WK,"Mo-Fr":[0,1,2,3,4]};
+function osmHours(o,raw){
+  o.hoursRaw=raw||"";
+  if(raw==="24/7"){ o.h24=true; o.days=ALL; return; }
+  const m=/^(?:(Mo-Su|Mo-Sa|Mo-Fr) )?(\d\d:\d\d) ?- ?(\d\d:\d\d);?$/.exec(raw||"");
+  if(m&&m[2]<m[3]){ o.days=OSM_DAYS[m[1]||"Mo-Su"]; o.open=m[2]; o.close=m[3]; return; }
+  o.noHours=true; o.days=[];
+}
+const osmUrl=id=>`https://www.openstreetmap.org/${{n:"node",w:"way",r:"relation"}[id[2]]}/${id.slice(3)}`;
+Object.entries(REALDATA).forEach(([rid,d])=>{
+  const reg=regionById(rid);
+  for(const arr of [services,places]) for(let i=arr.length-1;i>=0;i--) if(arr[i].region===rid) arr.splice(i,1);
+  for(let i=AIRPORTS.length-1;i>=0;i--) if(AIRPORTS[i].city&&regionOfCity(AIRPORTS[i].city)===reg) AIRPORTS.splice(i,1);
+  const base=r=>{ const [id,type,name,lat,lng,dist,phone,hrs,addr,web]=r, w=ll2w(lng,lat);
+    const o={id,name,x:Math.round(w.x),y:Math.round(w.y),region:rid,district:dist||reg.short,phone,address:addr,web,osm:true}; osmHours(o,hrs); return [o,type]; };
+  d.s.forEach(r=>{ const [o,cat]=base(r); Object.assign(o,{cat,desc:r[10],rating:0,count:0,reviews:[],prices:[]}); services.push(o); (myReviews[o.id]||[]).forEach(rv=>applyReview(o,rv)); });
+  d.p.forEach(r=>{ const [o,t]=base(r); Object.assign(o,{t,desc:"",area:`${o.district}, ${reg.name}`}); places.push(o); });
 });
 
 function drawCountry(){
@@ -1150,11 +1250,23 @@ function renderMarkers(list){
   svg.querySelectorAll(".mk").forEach(el=>markerEls[el.dataset.id]=el);
   renderOverlays();
   applyView();
+  declutterLabels();
+}
+/* Zich joylarda yozuvlar ustma-ust tushmasin: ekran markaziga yaqinlari qoladi, joyi band bo'lganlari yashiriladi (belgi o'zi qoladi) */
+function declutterLabels(){
+  const k=kpx(), cx=view.x+view.w/2, cy=view.y+view.h/2, C=40, grid=new Map();
+  const items=[...svg.querySelectorAll(".mk:not(.dot)")].map(el=>{ const x=+el.dataset.sx/k, y=+el.dataset.sy/k, t=el.querySelector(".lbl"); return {el,t,x,y,d:el.classList.contains("sel")?-1:Math.hypot(el.dataset.sx-cx,el.dataset.sy-cy)}; });
+  const cells=(a,fn)=>{ for(let i=Math.floor(a[0]/C);i<=Math.floor(a[2]/C);i++) for(let j=Math.floor(a[1]/C);j<=Math.floor(a[3]/C);j++) if(fn(i*100003+j)) return true; return false; };
+  const add=a=>cells(a,key=>{ (grid.get(key)||grid.set(key,[]).get(key)).push(a); });
+  const hit=(a,own)=>cells(a,key=>(grid.get(key)||[]).some(b=>b!==own&&a[0]<b[2]&&a[2]>b[0]&&a[1]<b[3]&&a[3]>b[1]));
+  items.forEach(m=>{ m.box=[m.x-10,m.y-10,m.x+10,m.y+10]; add(m.box); });
+  items.sort((a,b)=>a.d-b.d).forEach(m=>{ if(!m.t) return; const r=[m.x+13,m.y-8,m.x+17+m.t.textContent.length*6.4,m.y+8];
+    const show=m.d<0||!hit(r,m.box); m.t.style.display=show?"":"none"; if(show) add(r); });
 }
 function checkMarkerWindow(k){
   if(!mWin) return;
   const dot=k>=40;
-  if(view.x<mWin.x0||view.y<mWin.y0||view.x+view.w>mWin.x1||view.y+view.h>mWin.y1||dot!==mWin.dot||view.w>mWin.w*1.9||view.w<mWin.w/3){
+  if(view.x<mWin.x0||view.y<mWin.y0||view.x+view.w>mWin.x1||view.y+view.h>mWin.y1||dot!==mWin.dot||view.w>mWin.w*1.35||view.w<mWin.w/1.6){
     clearTimeout(mTimer); mTimer=setTimeout(()=>renderMarkers(lastMarkerList), dot!==mWin.dot?20:90);
   }
 }
@@ -1309,7 +1421,7 @@ function filtered(ignoreCat){
     (!state.fav||FAV.has(s.id)) &&
     (!state.region||(s.region||"ts")===state.region));
   if(!ignoreCat){
-    const by={dist:(a,b)=>a.d-b.d,rating:(a,b)=>(b.s.rating-a.s.rating)||(b.s.count-a.s.count),reviews:(a,b)=>b.s.count-a.s.count}[state.sort];
+    const by={dist:(a,b)=>a.d-b.d,rating:(a,b)=>(b.s.rating-a.s.rating)||(b.s.count-a.s.count)||(a.d-b.d),reviews:(a,b)=>(b.s.count-a.s.count)||(a.d-b.d)}[state.sort];
     arr.sort(by);
   }
   return arr;
@@ -1389,23 +1501,24 @@ function cardHtml(s,d){
   const c=CATS[s.cat],st=status(s);
   return `<li><button class="card" data-open="${s.id}"><span class="cicon logo">${serviceLogo(s)}</span>
     <span class="cbody"><span class="cname">${esc(s.name)}</span><span class="cmeta">${c.label} · ${esc(s.district)}</span>
-    <span class="cline">${ratingHtml(s)}<span class="pill ${st.open?(st.soon?"soon":"open"):"closed"}">${st.text}</span></span></span>
+    <span class="cline">${ratingHtml(s)}<span class="pill ${stCls(st)}">${st.text}</span></span></span>
     <span class="dist">${fmtKm(d)}</span></button><button type="button" class="cmp-add" data-act="cmp" data-id="${s.id}" aria-pressed="${CMP.includes(s.id)}" aria-label="Taqqoslashga qo'shish" title="Taqqoslashga qo'shish">⇄</button></li>`;
 }
 /* Jamoat joylari reytingi (namunaviy, har joy uchun doimiy) */
 const PR_CACHE={};
 function placeRating(p){
+  if(p.osm) return {r:0,n:0};
   if(PR_CACHE[p.id]) return PR_CACHE[p.id];
   let h=2166136261; for(const ch of String(p.id)+"|"+p.name){ h^=ch.charCodeAt(0); h=Math.imul(h,16777619); } h>>>=0;
   return PR_CACHE[p.id]={r:Math.round((3.7+(h%121)/100)*10)/10, n:15+(h>>>8)%420};
 }
 /* Yaqinlik + reyting: har 0,1 yulduz ~200 m ga teng */
-function placeScore(p,d){ return d/1000+(5-placeRating(p).r)*2; }
+function placeScore(p,d){ return d/1000+(p.osm?1:(5-placeRating(p).r)*2); }
 function placeCardHtml(p,d){
   const t=PTYPES[p.t];
   return `<li><button class="card" data-open="${p.id}"><span class="cicon sq" style="background:${t.color}">${ic(p.t)}</span>
     <span class="cbody"><span class="cname">${esc(p.name)}</span><span class="cmeta">${t.one} · ${esc(p.district)}</span></span>
-    <span class="dist pdist">${fmtKm(d)}<span class="rt">★${fmtR(placeRating(p).r)} <span class="cnt">(${placeRating(p).n})</span></span></span></button></li>`;
+    <span class="dist pdist">${fmtKm(d)}${p.osm?"":`<span class="rt">★${fmtR(placeRating(p).r)} <span class="cnt">(${placeRating(p).n})</span></span>`}</span></button></li>`;
 }
 function renderCats(){
   const base=filtered(true), cnt={all:base.length};
@@ -1562,7 +1675,9 @@ function nearbyPlacesHtml(pt,maxM,limit,excludeId){
 }
 const dsec=(icon,title,rows)=>`<section class="dsec"><h3>${ic(icon)} ${title}</h3><dl class="info">${rows}</dl></section>`;
 const telHref=ph=>"tel:"+String(ph).replace(/[^\d+]/g,"");
-const phoneRow=ph=>`<div><dt>${ic("phone")} Telefon</dt><dd><a class="tel" href="${telHref(ph)}">${esc(ph)}</a><button class="btn sm" data-act="copy" data-copy="${esc(ph)}">${ic("copy")} Nusxa</button><span class="phnote">Namuna raqam, haqiqiy emas</span></dd></div>`;
+const srcRow=o=>`<div><dt>${ic("map")} Manba</dt><dd><a href="${osmUrl(o.id)}" target="_blank" rel="noopener noreferrer">OpenStreetMap</a>${o.web?` · <a href="${esc(o.web)}" target="_blank" rel="noopener noreferrer">Veb-sayt</a>`:""}</dd></div>`;
+const noPhoneRow=()=>`<div><dt>${ic("phone")} Telefon</dt><dd><span class="muted">Kiritilmagan</span></dd></div>`;
+const phoneRow=(ph,real)=>`<div><dt>${ic("phone")} Telefon</dt><dd><a class="tel" href="${telHref(ph)}">${esc(ph)}</a><button class="btn sm" data-act="copy" data-copy="${esc(ph)}">${ic("copy")} Nusxa</button>${real?"":`<span class="phnote">Namuna raqam, haqiqiy emas</span>`}</dd></div>`;
 function coordRow(p){
   const ll=toLatLng(p.x,p.y), txt=`${ll.lat.toFixed(5)}, ${ll.lng.toFixed(5)}`;
   return `<div><dt>${ic("map")} Koordinata</dt><dd><span class="mono">${txt}</span><button class="btn sm" data-act="copy" data-copy="${txt}">${ic("copy")} Nusxa</button></dd></div>`;
@@ -1579,20 +1694,20 @@ function openService(id,opts={}){
     <button class="back" data-act="back">${ic("back")} Ro'yxatga qaytish</button>
     <div class="dhead"><span class="dicon logo">${serviceLogo(s)}</span>
       <div class="dtitle"><span class="eyebrow">${c.label}</span><h2>${esc(s.name)}</h2>
-      <div class="cline">${ratingHtml(s)}<span class="pill ${st.open?(st.soon?"soon":"open"):"closed"}">${st.text}</span></div></div></div>
-    ${galleryHtml(s.cat,c.color,s.id)}
+      <div class="cline">${ratingHtml(s)}<span class="pill ${stCls(st)}">${st.text}</span></div></div></div>
+    ${s.osm?"":galleryHtml(s.cat,c.color,s.id)}
     <div class="actions">
       ${mapLinks(s)}<button class="btn btn-primary" data-act="route">${ic("route")} Yo'nalish</button>
-      <a class="btn btn-accent" href="${telHref(s.phone)}">${ic("phone")} Qo'ng'iroq qilish</a>
+      ${s.phone?`<a class="btn btn-accent" href="${telHref(s.phone)}">${ic("phone")} Qo'ng'iroq qilish</a>`:""}
       <button class="btn" data-act="share">${ic("copy")} Ulashish</button><button class="btn" data-act="fav" data-id="${s.id}" aria-pressed="${FAV.has(s.id)}"><span class="fh">${FAV.has(s.id)?"\u2665":"\u2661"}</span> <span class="ft">${FAV.has(s.id)?"Saralangan":"Saralash"}</span></button><button class="btn" data-act="cmp" data-id="${s.id}" aria-pressed="${CMP.includes(s.id)}">⇄ <span class="ct">${cmpLabel(s.id)}</span></button><button class="btn" data-act="rt" data-id="${s.id}" aria-pressed="${ROUTE.includes(s.id)}"><span class="ri">${ROUTE.includes(s.id)?"\u2714":"\u2795"}</span> <span class="rt">${ROUTE.includes(s.id)?"Marshrutda":"Marshrutga"}</span></button><button class="btn" data-act="report" data-id="${s.id}">⚑ Xato haqida</button>
       <button class="btn" data-act="to-review">${ic("star")} Sharh yozish</button>
     </div>
-    ${dsec("phone","Aloqa",phoneRow(s.phone)+`<div><dt>${ic("pin")} Manzil</dt><dd>${esc(s.address)}, ${esc(locality(s))}</dd></div>`)}
-    <section class="dsec"><h3>${ic("shop")} Narxlar <span class="note-t">taxminiy</span></h3>
+    ${dsec("phone","Aloqa",(s.phone?phoneRow(s.phone,s.osm):noPhoneRow())+`<div><dt>${ic("pin")} Manzil</dt><dd>${s.address?`${esc(s.address)}, `:""}${esc(locality(s))}</dd></div>`+(s.osm?srcRow(s):""))}
+    ${s.osm&&!(s.prices&&s.prices.length)?(s.desc&&s.desc!==c.label?`<p class="desc">${esc(s.desc)}</p>`:""):`<section class="dsec"><h3>${ic("shop")} Narxlar <span class="note-t">taxminiy</span></h3>
       ${s.desc?`<p class="desc dsec-desc">${esc(s.desc)}</p>`:""}
       ${s.prices&&s.prices.length?`<ul class="prices pr-in">${s.prices.map(([n,p])=>`<li><span>${esc(n)}</span><b>${fmtSum(p)}</b></li>`).join("")}</ul>`:`<p class="muted pr-in" style="margin:0">Narxlar hali kiritilmagan.</p>`}
-    </section>
-    ${dsec("clock","Ish vaqti",`<div><dt>${ic("clock")} Jadval</dt><dd>${hoursText(s)}${weekHtml(s)}</dd></div><div><dt>${ic("star")} Holati</dt><dd><span class="pill ${st.open?(st.soon?"soon":"open"):"closed"}">${st.text}</span></dd></div>${closeWarn(s,st,tr)}`)}
+    </section>`}
+    ${dsec("clock","Ish vaqti",`<div><dt>${ic("clock")} Jadval</dt><dd>${hoursText(s)}${weekHtml(s)}</dd></div><div><dt>${ic("star")} Holati</dt><dd><span class="pill ${stCls(st)}">${st.text}</span></dd></div>${closeWarn(s,st,tr)}`)}
     ${dsec("route","Masofa va yo'l",`<div><dt>${ic("route")} Sizdan</dt><dd>${routeHtml(s)}</dd></div>`)}
     <section class="sec" id="revSec"><h3>Sharhlar <span class="muted">${total}</span></h3>
       ${s.count?`<div class="rsum"><div class="rbig"><b>${fmtR(s.rating)}</b>${starsHtml(s.rating)}<small>${s.count} ta baho</small></div><div class="bars">${bars}</div></div>`:`<p class="muted" style="margin:0">Hali sharh yo'q. Birinchi bo'lib baho bering.</p>`}
@@ -1617,11 +1732,11 @@ function openPlace(id,opts={}){
   showDetail(`
     <button class="back" data-act="back">${ic("back")} Ro'yxatga qaytish</button>
     <div class="dhead"><span class="dicon sq" style="background:${t.color}">${ic(p.t)}</span>
-      <div class="dtitle"><span class="eyebrow">${t.one}</span><h2>${esc(p.name)}</h2><span class="muted"><span class="rt">★ ${fmtR(placeRating(p).r)}</span> · <span>${placeRating(p).n} ta baho</span></span></div></div>
-    <p class="desc">${esc(p.desc)}</p>
-    ${galleryHtml(p.t,t.color,p.id)}
+      <div class="dtitle"><span class="eyebrow">${t.one}</span><h2>${esc(p.name)}</h2>${p.osm?"":`<span class="muted"><span class="rt">★ ${fmtR(placeRating(p).r)}</span> · <span>${placeRating(p).n} ta baho</span></span>`}</div></div>
+    ${p.desc?`<p class="desc">${esc(p.desc)}</p>`:""}
+    ${p.osm?"":galleryHtml(p.t,t.color,p.id)}
     <div class="actions">${mapLinks(p)}<button class="btn btn-primary" data-act="route">${ic("route")} Yo'nalish</button><button class="btn" data-act="share">${ic("copy")} Ulashish</button><button class="btn" data-act="rt" data-id="${p.id}" aria-pressed="${ROUTE.includes(p.id)}"><span class="ri">${ROUTE.includes(p.id)?"\u2714":"\u2795"}</span> <span class="rt">${ROUTE.includes(p.id)?"Marshrutda":"Marshrutga"}</span></button><button class="btn" data-act="report" data-id="${p.id}">⚑ Xato haqida</button></div>
-    ${dsec("building","Umumiy ma'lumot",`<div><dt>${ic("building")} Hudud</dt><dd>${esc(p.area||`${p.district} tumani, Toshkent`)}</dd></div><div><dt>${ic("clock")} Ish vaqti</dt><dd>${t.hours} <span class="muted small">(taxminiy)</span></dd></div>`)}
+    ${dsec("building","Umumiy ma'lumot",`<div><dt>${ic("building")} Hudud</dt><dd>${esc(p.area||`${p.district} tumani, Toshkent`)}</dd></div><div><dt>${ic("clock")} Ish vaqti</dt><dd>${p.osm?hoursText(p):`${t.hours} <span class="muted small">(taxminiy)</span>`}</dd></div>`+(p.osm?(p.phone?phoneRow(p.phone,true):noPhoneRow())+(p.address?`<div><dt>${ic("pin")} Manzil</dt><dd>${esc(p.address)}</dd></div>`:"")+srcRow(p):""))}
     ${dsec("route","Masofa va yo'l",`<div><dt>${ic("route")} Sizdan</dt><dd>${routeHtml(p)}</dd></div>`)}
     ${dsec("map","Joylashuv",coordRow(p))}
     <section class="sec"><h3>Yaqin xizmatlar <span class="muted">1,5 km ichida</span></h3>${nearbyServicesHtml(p,1500,5)}</section>
@@ -2609,9 +2724,9 @@ function cmpOpen(){
   const iR=rated.indexOf(bestR), iD=dist.indexOf(bestD), iP=bestP!=null?avg.indexOf(bestP):-1;
   const rows=[
     ["Toifa",s=>esc(CATS[s.cat].label),true],
-    ["Reyting",(s,i)=>s.count?`<b class="${rated[i]===bestR&&bestR>0?"cmp-best":""}">★ ${fmtR(s.rating)}</b> <small>(${s.count})</small>`:"Yangi"],
+    ["Reyting",(s,i)=>s.count?`<b class="${rated[i]===bestR&&bestR>0?"cmp-best":""}">★ ${fmtR(s.rating)}</b> <small>(${s.count})</small>`:s.osm?"-":"Yangi"],
     ["Masofa",(s,i)=>`<b class="${dist[i]===bestD?"cmp-best":""}">${fmtKm(dist[i])}</b>`],
-    ["Holati",s=>{ const st=status(s); return `<span class="pill ${st.open?(st.soon?"soon":"open"):"closed"}">${esc(st.text)}</span>`; }],
+    ["Holati",s=>{ const st=status(s); return `<span class="pill ${stCls(st)}">${esc(st.text)}</span>`; }],
     ["Ish vaqti",s=>esc(hoursText(s))],
     ["O'rtacha narx",(s,i)=>avg[i]!=null?`<b class="${bestP!=null&&avg[i]===bestP?"cmp-best":""}">${fmtSum(avg[i])}</b>`:"-"],
     ["Tuman",s=>esc(s.district||"-")],
@@ -2709,6 +2824,7 @@ function rtDraw(){
 rtBar();
 /* ===== Haftalik jadval, xato haqida xabar, sharhlarga "Foydali" ===== */
 function weekHtml(s){
+  if(s.noHours) return "";
   const today=(new Date().getDay()+6)%7;
   const rows=DAYS_FULL.map((n,i)=>{ const on=s.h24||(s.days||[]).includes(i), t=s.h24?"24 soat":on?`${s.open}–${s.close}`:"Yopiq"; return `<tr${i===today?' class="wk-today"':""}><th>${n[0].toUpperCase()+n.slice(1)}${i===today?" (bugun)":""}</th><td${on?"":' class="wk-off"'}>${t}</td></tr>`; }).join("");
   return `<details class="wk"><summary>Haftalik jadval</summary><table class="wk-t"><tbody>${rows}</tbody></table></details>`;
