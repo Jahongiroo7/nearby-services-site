@@ -152,7 +152,7 @@ const REAL_AREAS=REAL?REAL.areas.filter(a=>a.r.length||(a.b&&a.b.length)):[];
 // viloyat bo'yicha to'liq ma'lumot ichidagi shahar hududi: chetlari so'ndirilmaydi va fon bilan yopilmaydi (ostidagi viloyat ko'chalari ko'rinib turadi)
 function regCov(){ REAL_AREAS.forEach(a=>{ if(a.reg) return; if(a.rid===undefined){ const r=regionAt({x:(a.bbox[0]+a.bbox[2])/2,y:(a.bbox[1]+a.bbox[3])/2}); a.rid=r?r.id:null; } a.cov=!!a.rid&&REAL_AREAS.some(o=>o.reg&&o.rid===a.rid); }); }
 /* Viloyatlar bo'yicha to'liq ko'chalar: har viloyat alohida faylda, faqat xarita o'sha viloyatga yaqinlashganda yuklanadi */
-const REG_IDX=(window.NS_DATA&&window.NS_DATA.regIdx)||{}, REG_VER="2", regState={};
+const REG_IDX=(window.NS_DATA&&window.NS_DATA.regIdx)||{}, REG_VER="3", regState={};
 function addRegArea(id){
   const d=window.NS_DATA&&window.NS_DATA.reg&&window.NS_DATA.reg[id]; if(!d||!REAL) return;
   const off=REAL.names.length; for(const n of d.names) REAL.names.push(n);
@@ -160,11 +160,11 @@ function addRegArea(id){
   const CELL=12000, cells=new Map();
   for(const q of d.r){ const p=q[2], key=Math.floor(p[0]/CELL)+","+Math.floor(p[1]/CELL);
     let c=cells.get(key); if(!c){ c={r:[],x0:Infinity,y0:Infinity,x1:-Infinity,y1:-Infinity}; cells.set(key,c); }
-    c.r.push([q[0],q[1]<0?-1:q[1]+off,p]);
+    c.r.push([q[0],q[1]<0?-1:q[1]+off,p,q[3]||0]);
     let x=p[0],y=p[1]; for(let i=0;;i+=2){ if(i){ x+=p[i]; y+=p[i+1]; } if(x<c.x0)c.x0=x; if(x>c.x1)c.x1=x; if(y<c.y0)c.y0=y; if(y>c.y1)c.y1=y; if(i+2>=p.length) break; } }
   const list=[...cells.values()].map(c=>({n:d.n,bbox:[c.x0,c.y0,c.x1,c.y1],r:c.r,wl:[],reg:true,rid:id}));
   REAL.areas.unshift(...list); REAL_AREAS.unshift(...list); regCov(); delete window.NS_DATA.reg[id];
-  regState[id]=2; queueReal(true);
+  regState[id]=2; routeCache.clear(); queueReal(true);
 }
 function ensureRegData(){
   if(!REAL||!pxW||window.NS_ADMIN_ONLY||view.w/pxW>=90) return;
@@ -185,7 +185,7 @@ function nearestRoad(x,y){let best={dist:Infinity,road:null};
   for(const r of ROADS){for(let i=0;i<r.pts.length-1;i++){const d=segDist(x,y,r.pts[i][0],r.pts[i][1],r.pts[i+1][0],r.pts[i+1][1]);if(d<best.dist)best={dist:d,road:r};}}return best;}
 /* ---------- Haqiqiy ko'chalar bo'yicha yo'l topish (A*) ----------
    Graf OSM ko'chalaridan yig'iladi (chorrahalar yo'lning umumiy nuqtalari). Piyoda: barcha yo'llar, 4,8 km/soat.
-   Mashinada: yo'l toifasiga qarab shahar ichidagi o'rtacha tezlik. Bir tomonlama harakat va svetoforlar hisobga olinmagan. */
+   Mashinada: yo'l toifasiga qarab shahar ichidagi o'rtacha tezlik; ma'lumotda belgilangan bir tomonlama ko'chalar hisobga olinadi. Tirbandlik hisobga olinmaydi. */
 const WALK_MS=4.8/3.6;
 const CAR_MS={major:42/3.6,sec:34/3.6,ter:28/3.6,min:22/3.6,svc:12/3.6};
 const JUNCTION_S=7; // chorrahada o'rtacha kechikish (svetofor, burilish), faqat mashinada
@@ -195,18 +195,18 @@ class MinHeap{constructor(){this.a=[];}
   get size(){return this.a.length;}}
 function* graphGen(area){
   if(area._g) return area._g;
-  const idx=new Map(), X=[], Y=[], adj=[], EI=[], EJ=[], EL=[], EC=[], C=100, cells=new Map();
+  const idx=new Map(), X=[], Y=[], adj=[], EI=[], EJ=[], EL=[], EC=[], EO=[], C=100, cells=new Map();
   const node=(x,y)=>{const k=(x+2000000)*4194304+(y+2000000);let i=idx.get(k);if(i===undefined){i=X.length;idx.set(k,i);X.push(x);Y.push(y);adj.push([]);}return i;};
   let gn=0;
   for(const r of area.r){ if((++gn&255)===0) yield; const cls=r[0]; if(cls==="rail") continue; const p=decPts(r[2]);
     for(let t=0;t<p.length-1;t++){
       const i=node(p[t][0],p[t][1]), j=node(p[t+1][0],p[t+1][1]); if(i===j) continue;
       const len=Math.hypot(p[t+1][0]-p[t][0],p[t+1][1]-p[t][1]), e=EI.length;
-      EI.push(i);EJ.push(j);EL.push(len);EC.push(cls);adj[i].push(e);adj[j].push(e);
+      EI.push(i);EJ.push(j);EL.push(len);EC.push(cls);EO.push(r[3]||0);adj[i].push(e);adj[j].push(e);
       const n=Math.max(1,Math.ceil(len/40)); let last=null;
       for(let q=0;q<=n;q++){const x=p[t][0]+(p[t+1][0]-p[t][0])*q/n,y=p[t][1]+(p[t+1][1]-p[t][1])*q/n,k=Math.floor(x/C)*100003+Math.floor(y/C);
         if(k===last) continue; last=k; (cells.get(k)||cells.set(k,[]).get(k)).push(e);} } }
-  return area._g={X,Y,adj,EI,EJ,EL,EC,C,cells};
+  return area._g={X,Y,adj,EI,EJ,EL,EC,EO,C,cells};
 }
 function graphOf(area){ if(area._g) return area._g; const it=graphGen(area); let r; while(!(r=it.next()).done); return r.value; }
 // og'ir hisoblash bo'sh vaqtda ~8 ms lik bo'laklarda bajariladi (sahifa qotmaydi)
@@ -227,19 +227,21 @@ function solveRoute(G,S,T,mode,a,b){
   const SP=G.speeds||CAR_MS, speed=e=>mode==="walk"?WALK_MS:(SP[G.EC[e]]||SP.min||CAR_MS.min);
   const allowed=e=>mode==="walk"||G.EC[e]!=="foot";
   if(!allowed(S.e)||!allowed(T.e)) return null;
+  const dir=e=>mode==="drive"&&G.EO?G.EO[e]||0:0;   // 1: faqat I→J, -1: faqat J→I
   const vmax=mode==="walk"?WALK_MS:Math.max(...Object.values(SP)), heap=new MinHeap(), NN=G.X.length, gc=new Float64Array(NN).fill(Infinity), pnA=new Int32Array(NN).fill(-2), peA=new Int32Array(NN);
   const relax=(n,c,pn,pe)=>{ if(c<gc[n]){ gc[n]=c; pnA[n]=pn; peA[n]=pe; heap.push(c+Math.hypot(G.X[n]-T.px,G.Y[n]-T.py)/vmax,n); } };
   const sl=G.EL[S.e], tl=G.EL[T.e], sv=speed(S.e), tv=speed(T.e);
-  relax(G.EI[S.e],S.t*sl/sv,-1,S.e); relax(G.EJ[S.e],(1-S.t)*sl/sv,-1,S.e);
+  if(dir(S.e)!==1) relax(G.EI[S.e],S.t*sl/sv,-1,S.e);
+  if(dir(S.e)!==-1) relax(G.EJ[S.e],(1-S.t)*sl/sv,-1,S.e);
   let best=Infinity, bestNode=-1;
-  if(S.e===T.e){ best=Math.abs(S.t-T.t)*sl/sv; }   // bir xil yo'l bo'lagida: to'g'ridan-to'g'ri
+  if(S.e===T.e&&(!dir(S.e)||(T.t-S.t)*dir(S.e)>=0)){ best=Math.abs(S.t-T.t)*sl/sv; }   // bir xil yo'l bo'lagida: to'g'ridan-to'g'ri
   while(heap.size){
     const [f,n]=heap.pop(), g=gc[n], h=Math.hypot(G.X[n]-T.px,G.Y[n]-T.py)/vmax;
     if(f-h>g+1e-6) continue;           // eskirgan yozuv
     if(f>=best) break;
-    if(n===G.EI[T.e]){ const c=g+T.t*tl/tv; if(c<best){best=c;bestNode=n;} }
-    if(n===G.EJ[T.e]){ const c=g+(1-T.t)*tl/tv; if(c<best){best=c;bestNode=n;} }
-    for(const e of G.adj[n]){ if(!allowed(e)) continue; const m=G.EI[e]===n?G.EJ[e]:G.EI[e]; relax(m,g+G.EL[e]/speed(e)+(mode==='drive'&&G.adj[m].length>=3?JUNCTION_S:0),n,e); }
+    if(n===G.EI[T.e]&&dir(T.e)!==-1){ const c=g+T.t*tl/tv; if(c<best){best=c;bestNode=n;} }
+    if(n===G.EJ[T.e]&&dir(T.e)!==1){ const c=g+(1-T.t)*tl/tv; if(c<best){best=c;bestNode=n;} }
+    for(const e of G.adj[n]){ if(!allowed(e)) continue; const o=dir(e); if(o&&(o===1?G.EI[e]!==n:G.EJ[e]!==n)) continue; const m=G.EI[e]===n?G.EJ[e]:G.EI[e]; relax(m,g+G.EL[e]/speed(e)+(mode==='drive'&&G.adj[m].length>=3?JUNCTION_S:0),n,e); }
   }
   if(best===Infinity) return null;
   const pts=[[a.x,a.y],[S.px,S.py]];
@@ -251,6 +253,17 @@ function solveRoute(G,S,T,mode,a,b){
   return {len,min:(best+off)/60,pts};
 }
 const routeCache=new Map();
+/* To'liq yo'l ma'lumotli viloyat (kataklarga bo'lingan): ikkala nuqta atrofidagi barcha kataklar bitta grafga yig'iladi */
+const joined=new Map();
+function regRouteArea(a,b){
+  const m=4000, x0=Math.min(a.x,b.x)-m, y0=Math.min(a.y,b.y)-m, x1=Math.max(a.x,b.x)+m, y1=Math.max(a.y,b.y)+m;
+  for(const rid in BLD_IDX){ const ra=regionAt(a), rb=regionAt(b); if(!ra||!rb||ra.id!==rid||rb.id!==rid) continue;
+    const list=REAL_AREAS.filter(z=>z.reg&&z.rid===rid&&z.bbox[2]>=x0&&z.bbox[0]<=x1&&z.bbox[3]>=y0&&z.bbox[1]<=y1); if(!list.length) continue;
+    const key=rid+":"+list.map(z=>REAL_AREAS.indexOf(z)).join(",");
+    let j=joined.get(key); if(!j){ j={r:[].concat(...list.map(z=>z.r))}; joined.set(key,j); if(joined.size>3) joined.delete(joined.keys().next().value); }
+    return j; }
+  return null;
+}
 /* Shaharlararo yo'l: magistral va viloyatlararo yo'llar (REAL.hw + links) grafi. Boshlang'ich va oxirgi nuqta eng yaqin yo'lga
    to'g'ri chiziq bilan ulanadi (shahar ichida ~30 km/soat, 1.3x egri). Yo'l topilmasa taxminiy hisob qoladi. */
 let HWG=null, hwStarted=false;
@@ -306,10 +319,11 @@ function getRoute(a,b){
     for(const z of REAL_AREAS){ const bb=z.bbox;
       if(a.x>=bb[0]&&a.x<=bb[2]&&a.y>=bb[1]&&a.y<=bb[3]&&b.x>=bb[0]&&b.x<=bb[2]&&b.y>=bb[1]&&b.y<=bb[3]&&z.r.length){
         if(!area||(bb[2]-bb[0])*(bb[3]-bb[1])<(area.bbox[2]-area.bbox[0])*(area.bbox[3]-area.bbox[1])) area=z; } }
+    const full=regRouteArea(a,b); if(full) area=full;
     if(area){ try{
       const G=graphOf(area), r={};
       for(const mode of ["walk","drive"]){ const S=snapTo(G,a.x,a.y,mode==="drive"), T=snapTo(G,b.x,b.y,mode==="drive"); r[mode]=S&&T?solveRoute(G,S,T,mode,a,b):null; }
-      if(r.walk||r.drive) res=r;
+      if(r.walk||r.drive){ res=r; res.oneway=!!full; }
     }catch(e){ res=null; } }
   }
   if(!res&&REAL&&REAL.hw){ res=farRoute(a,b); if(!res&&!HWG){ return null; } }   // graf hali qurilmoqda: keshlanmaydi
@@ -386,7 +400,7 @@ function routeHtml(t){
     `<div class="muted small">Magistral va viloyatlararo yo'llar bo'yicha; shahar ichidagi qismi taxminiy, tirbandlik hisobga olinmagan.</div>`;
   const line=(label,r,fallback)=>r?`<div>${label}: <b>${fmtKm(r.len)} · ~${fmtMin(r.min)}</b></div>`:`<div>${label}: <span class="muted">${fallback}</span></div>`;
   return `<div class="muted">To'g'ri chiziqda ${fmtKm(d)}</div>`+line("Piyoda",rt.walk,`~${fmtMin(walkMin(d))} (taxminiy)`)+line("Mashinada",rt.drive,`~${fmtMin(driveMin(d))} (taxminiy)`)+
-    `<div class="muted small">Haqiqiy ko'chalar bo'yicha hisob; chorrahadagi o'rtacha kechikish bor, tirbandlik va bir tomonlama harakat hisobga olinmagan.</div>`;
+    `<div class="muted small">${rt.oneway?"Haqiqiy ko'chalar bo'yicha hisob; bir tomonlama ko'chalar hisobga olingan, tirbandlik hisobga olinmagan.":"Haqiqiy ko'chalar bo'yicha hisob; chorrahadagi o'rtacha kechikish bor, tirbandlik va bir tomonlama harakat hisobga olinmagan."}</div>`;
 }
 function nearestDistrict(x,y){let b=DISTRICTS[0],bd=Infinity;for(const d of DISTRICTS){const dd=Math.hypot(d.x-x,d.y-y);if(dd<bd){bd=dd;b=d;}}return b.name;}
 function smooth(p){
@@ -654,7 +668,7 @@ function makeBuildingGen(a){
 }
 /* Haqiqiy binolar va yer maydonlari (OpenStreetMap): binolar 6 km lik kataklarda, faqat yaqinlashganda yuklanadi.
    Bunday ma'lumoti bor viloyatda bino o'ylab chizilmaydi: manbada yo'q joy bo'sh qoladi. */
-const BLD_IDX=(window.NS_DATA&&window.NS_DATA.bldIdx)||{}, BLD_VER="1", bldState={}, bldPath={}, landPath={};
+const BLD_IDX=(window.NS_DATA&&window.NS_DATA.bldIdx)||{}, BLD_VER="2", bldState={}, bldPath={}, landPath={};
 function hasRealBld(a){ const rid=a.rid||(regionAt({x:(a.bbox[0]+a.bbox[2])/2,y:(a.bbox[1]+a.bbox[3])/2})||{}).id; return !!BLD_IDX[rid]; }
 function loadData(key,src,done){
   if(bldState[key]) return; bldState[key]=1;
@@ -665,9 +679,9 @@ function loadData(key,src,done){
    faqat ko'rinib turganlari chiziladi */
 function polyChunks(list,cell){
   const m=new Map();
-  for(const a of list){ let x=a[0],y=a[1],x0=x,y0=y,x1=x,y1=y; for(let i=2;i<a.length;i+=2){ x+=a[i]; y+=a[i+1]; if(x<x0)x0=x; else if(x>x1)x1=x; if(y<y0)y0=y; else if(y>y1)y1=y; }
+  for(const it of list){ const rings=Array.isArray(it[0])?it:[it], a=rings[0]; let x=a[0],y=a[1],x0=x,y0=y,x1=x,y1=y; for(let i=2;i<a.length;i+=2){ x+=a[i]; y+=a[i+1]; if(x<x0)x0=x; else if(x>x1)x1=x; if(y<y0)y0=y; else if(y>y1)y1=y; }
     const key=Math.floor(a[0]/cell)+","+Math.floor(a[1]/cell); let g=m.get(key); if(!g){ g={p:new Path2D(),x0,y0,x1,y1}; m.set(key,g); }
-    walkP(g.p,a,true); if(x0<g.x0)g.x0=x0; if(y0<g.y0)g.y0=y0; if(x1>g.x1)g.x1=x1; if(y1>g.y1)g.y1=y1; }
+    for(const q of rings) walkP(g.p,q,true); if(x0<g.x0)g.x0=x0; if(y0<g.y0)g.y0=y0; if(x1>g.x1)g.x1=x1; if(y1>g.y1)g.y1=y1; }
   return [...m.values()];
 }
 function drawLandAndBuildings(ctx,k){
@@ -675,9 +689,11 @@ function drawLandAndBuildings(ctx,k){
   const vx0=view.x, vy0=view.y, vx1=view.x+view.w, vy1=view.y+view.h; let any=false;
   for(const rid in BLD_IDX){ const ix=BLD_IDX[rid], bb=ix.bbox; if(bb[2]<vx0||bb[0]>vx1||bb[3]<vy0||bb[1]>vy1) continue;
     const L=landPath[rid];
-    if(!L) loadData("land-"+rid,`js/data/bld/${rid}_land.js`,()=>{ const d=window.NS_DATA.land[rid]; const o={}; for(const t in d) o[t]=polyChunks(d[t],5000); landPath[rid]=o; delete window.NS_DATA.land[rid]; });
+    if(!L) loadData("land-"+rid,`js/data/bld/${rid}_land.js`,()=>{ const d=window.NS_DATA.land[rid]; const o={}; for(const t in d) if(t!=="br") o[t]=polyChunks(d[t],5000); o.br=(d.br||[]).map(([cls,a])=>({cls,p:lineP([a]),x:a[0],y:a[1]})); landPath[rid]=o; delete window.NS_DATA.land[rid]; });
     else { any=true; const fill=(list,col,al)=>{ ctx.globalAlpha=al; ctx.fillStyle=col; for(const g of list) if(g.x1>=vx0&&g.x0<=vx1&&g.y1>=vy0&&g.y0<=vy1&&(k<25||g.x1-g.x0>20*k||g.y1-g.y0>20*k)) ctx.fill(g.p); };
-      fill(L.farm,RC.park,.34); fill(L.res,"#8aa0c8",.13); fill(L.ind,"#9a8fb0",.2); fill(L.green,RC.park,.85); fill(L.pitch,RC.pitch,1); ctx.globalAlpha=1; }
+      fill(L.farm,RC.park,.34); fill(L.res,"#8aa0c8",.13); fill(L.ind,"#9a8fb0",.2); fill(L.green,RC.park,.85); fill(L.pitch,RC.pitch,1); fill(L.con,"#d98a2b",.5);
+      if(k<4){ ctx.globalAlpha=.9; ctx.strokeStyle="#f0a640"; ctx.lineWidth=1.2*k; ctx.setLineDash([4*k,3*k]); for(const g of L.con) if(g.x1>=vx0&&g.x0<=vx1&&g.y1>=vy0&&g.y0<=vy1) ctx.stroke(g.p); ctx.setLineDash([]); }
+      ctx.globalAlpha=1; }
     if(k>=11) continue;
     const S=ix.cell, keys=ix.set||(ix.set=new Set(ix.keys));
     for(let i=Math.floor((vx0-200)/S);i<=Math.floor(vx1/S);i++) for(let j=Math.floor((vy0-200)/S);j<=Math.floor(vy1/S);j++){
@@ -722,7 +738,18 @@ function drawGeoWater(ctx,k){
   for(const g of geoPaths()){ ctx.fillStyle=RC.water; ctx.fill(g.water); ctx.strokeStyle=RC.water;
     ctx.lineWidth=Math.max(60,1.8*k); ctx.stroke(g.rivers); if(k<70){ ctx.lineWidth=Math.max(9,1*k); ctx.stroke(g.canals); } }
 }
+/* Ko'priklar: yo'l ustidan yon to'siqli chiziq */
+function drawBridges(ctx,k){
+  if(k>=8) return;
+  const W={major:24,sec:17,ter:13,min:9,svc:5,foot:2.5,rail:4}, m=1500, vx0=view.x-m, vy0=view.y-m, vx1=view.x+view.w+m, vy1=view.y+view.h+m;
+  ctx.lineCap="butt";
+  for(const rid in landPath) for(const b of landPath[rid].br){ if(b.x<vx0||b.x>vx1||b.y<vy0||b.y>vy1) continue;
+    const w=Math.max(W[b.cls]||6,1.6*k); ctx.strokeStyle="#e8ecf4"; ctx.lineWidth=w+3.2*k; ctx.stroke(b.p);
+    ctx.strokeStyle=b.cls==="rail"?RC.rail:RC[b.cls==="major"?"major":"road"]; ctx.lineWidth=w; ctx.stroke(b.p); }
+  ctx.lineCap="round";
+}
 function drawGeoBorders(ctx,k){
+  drawBridges(ctx,k);
   if(k>=700) return;
   for(const g of geoPaths()){ ctx.setLineDash([6*k,5*k]); ctx.strokeStyle="rgba(255,255,255,.62)"; ctx.lineWidth=1.2*k; ctx.stroke(g.border); ctx.setLineDash([]); }
 }
@@ -1291,20 +1318,20 @@ function renderOverlays(){
 let userPickT=0;
 document.addEventListener("click",e=>{ const t=e.target.closest&&e.target.closest("#ftoggle"); if(!t) return; const box=document.getElementById("filtersBox"); if(!box) return; const open=!box.classList.contains("open"); box.classList.toggle("open",open); t.setAttribute("aria-expanded",String(open)); });
 function followUserRegion(){ const nr=userRegion(); if(state.region&&nr&&state.region!==nr.id){ state.region=nr.id; selectRegion(nr); render(); } }
-function setUser(x,y,label,acc){
+function setUser(x,y,label,acc,quiet){
   const was=state.user?userRegion():null, follow=!!was&&state.region===was.id;
   state.user={x:Math.round(x),y:Math.round(y),label,acc:acc||0}; routeCache.clear();
   LS.set("ns_loc",{x:state.user.x,y:state.user.y,label,acc:state.user.acc,t:Date.now()});
   if(follow){ const nr=userRegion(); state.region=nr.id; selectRegion(nr); }
   renderOrigin(); renderOverlays(); render();
   const ll=toLatLng(state.user.x,state.user.y);
-  toast(`Hisoblash nuqtasi: ${ll.lat.toFixed(5)}, ${ll.lng.toFixed(5)}`);
+  if(!quiet) toast(`Hisoblash nuqtasi: ${ll.lat.toFixed(5)}, ${ll.lng.toFixed(5)}`);
 }
 function renderOrigin(){ renderOrigin0(); enhanceSelects(); }
 function renderOrigin0(){
   const u=state.user, ll=toLatLng(u.x,u.y), open=!$("#ocoord")||!$("#ocoord").hidden;
   $("#originBar").innerHTML=`<div class="origin"><div class="ot"><span class="eyebrow">Masofa shu nuqtadan hisoblanadi</span><b>${esc(u.label)}</b>
-    ${u.pending?`<span class="muted">Ruxsat bering yoki shaharni tanlang</span>`:`<span class="muted oxy">${ll.lat.toFixed(5)}, ${ll.lng.toFixed(5)}${u.acc>5?` · ±${Math.round(u.acc)} m`:""}</span>`}</div>
+    ${u.pending?`<span class="muted">Ruxsat bering yoki shaharni tanlang</span>`:`<span class="muted oxy">${ll.lat.toFixed(5)}, ${ll.lng.toFixed(5)}${u.acc>5?` · ±${Math.round(u.acc)} m`:""}</span>`}${!u.pending&&u.acc>100?`<span class="acchint">Aniqroq nuqta uchun xaritada turgan joyingizni bosing</span>`:""}</div>
     <div class="oa"><button class="btn sm" data-act="geolocate">${ic("locate")} Joylashuvimni aniqlash</button><button class="btn sm" data-act="coord-toggle">${ic("pin")} Koordinata kiritish</button>
       <select class="citysel csel" id="citySel" aria-label="Shaharni tanlang"><option value="">Shaharni tanlang</option>${CITIES.map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join("")}</select></div>
     <form class="ocoord" id="ocoord" hidden novalidate><input class="input" id="ocin" inputmode="decimal" autocomplete="off" placeholder="41.29950, 69.24010" aria-label="Koordinata (kenglik, uzunlik)"><button class="btn btn-accent sm" type="submit">Qo'yish</button><em class="err" id="ocerr"></em></form></div>`;
@@ -1332,22 +1359,42 @@ function useUserArea(){
   render();
 }
 function unknownLoc(){ if(state.user&&state.user.pending){ state.user.label="Joylashuv aniqlanmadi: shaharni tanlang"; renderOrigin(); } }
-let geoBusy=false;
+let geoBusy=false, mapTouchT=0;
+["pointerdown","wheel"].forEach(ev=>svg.addEventListener(ev,()=>{ mapTouchT=Date.now(); },{passive:true}));
+/* Joylashuv: birinchi topilgan nuqta darhol ko'rsatiladi, so'ng qurilma aniqroq nuqta bergan sari yangilanib boradi
+   (±20 m ga yetguncha yoki ko'pi bilan 40 soniya). Eski keshlangan joy ishlatilmaydi. */
+const GEO_GOOD=20, GEO_MAX_MS=40000, GEO_FIRST_MS=14000;
 function geolocate(auto){
   if(!navigator.geolocation){ originHelp("Bu brauzerda joylashuv aniqlanmaydi. Pastdagi \"Shaharni tanlang\" ro'yxatidan shahringizni tanlang yoki koordinatani kiriting."); return; }
   if(geoBusy) return;
   geoBusy=true;
   toast("Joylashuv aniqlanmoqda…");
-  let done=false, wid=null, tm=null; const t0=Date.now();
+  let done=false, wid=null, tm=null, tmFirst=null, best=null; const t0=Date.now();
   const picked=()=>userPickT>t0;
-  const stop=()=>{ if(wid!=null){ try{navigator.geolocation.clearWatch(wid);}catch(e){} wid=null; } if(tm){ clearTimeout(tm); tm=null; } geoBusy=false; };
-  const ok=pos=>{
+  const stop=()=>{ if(wid!=null){ try{navigator.geolocation.clearWatch(wid);}catch(e){} wid=null; } clearTimeout(tm); clearTimeout(tmFirst); geoBusy=false; };
+  const finish=()=>{
     if(done) return; done=true; stop();
-    if(picked()) return;
-    const c=pos.coords, w=ll2w(c.longitude,c.latitude);
-    setUser(w.x,w.y,"Mening joylashuvim",c.accuracy); useUserArea();
-    if(!inUzb(w)) toast("Siz O'zbekiston tashqarisidasiz: masofalar baribir shu nuqtadan hisoblanadi");
-    focusOn(w.x,w.y,W_MIN,700);
+    if(picked()||!best) return;
+    toast(best.acc>100?"Aniqlik past: xaritada turgan joyingizni bosib \"Joylashuvim shu yerda\" ni tanlang":`Joylashuv aniqlandi: ±${Math.max(1,Math.round(best.acc))} m`);
+  };
+  const zoomFor=acc=>Math.max(W_MIN,Math.min(60000,acc*5));
+  const ok=pos=>{
+    if(done) return;
+    if(picked()){ done=true; stop(); return; }
+    const c=pos.coords, w=ll2w(c.longitude,c.latitude), acc=c.accuracy||9999;
+    if(!best){
+      best={x:w.x,y:w.y,acc}; clearTimeout(tmFirst);
+      setUser(w.x,w.y,"Mening joylashuvim",acc,true); useUserArea();
+      if(!inUzb(w)) toast("Siz O'zbekiston tashqarisidasiz: masofalar baribir shu nuqtadan hisoblanadi");
+      focusOn(w.x,w.y,zoomFor(acc),700);
+    } else {
+      const moved=Math.hypot(w.x-best.x,w.y-best.y);
+      if(!(acc<best.acc*.85||(moved>Math.max(best.acc,acc)&&acc<=best.acc*1.5))) return;
+      best={x:w.x,y:w.y,acc};
+      setUser(w.x,w.y,"Mening joylashuvim",acc,true);
+      if(mapTouchT<t0&&!state.sel){ useUserArea(); focusOn(w.x,w.y,zoomFor(acc),500); }
+    }
+    if(best.acc<=GEO_GOOD) finish();
   };
   const ipFind=async()=>{
     const ask=async(url,pick)=>{
@@ -1370,7 +1417,7 @@ function geolocate(auto){
     const manual=()=>{ unknownLoc(); originHelp(msg); const sel=document.getElementById("citySel"); if(sel) sel.focus(); };
     if(code===1){ if(auto){ unknownLoc(); toast("Joylashuvga ruxsat berilmagan: shaharni tanlang yoki \"Joylashuvimni aniqlash\" ni bosing"); return; } manual(); return; }
     if(picked()) return;
-    if(auto&&!state.user.pending){ toast("Qurilma joylashuvi topilmadi: oxirgi tanlangan joy ishlatilmoqda"); return; }
+    if(auto){ if(state.user.pending){ unknownLoc(); toast("Joylashuv aniqlanmadi: xaritada turgan joyingizni bosing"); } else toast("Qurilma joylashuvi topilmadi: oxirgi tanlangan joy ishlatilmoqda"); return; }   // internet manzili bo'yicha taxmin faqat tugma bosilganda
     toast("Qurilma joylashuvi topilmadi, internet manzili bo'yicha taxminiy joy qidirilmoqda…");
     ipFind().then(p=>{
       if(picked()) return;
@@ -1381,22 +1428,16 @@ function geolocate(auto){
       toast("Joylashuv taxminiy (internet manzili bo'yicha). Aniqroq nuqta uchun shahar yoki koordinatani tanlang");
     });
   };
-  // 1) aniq usul, 2) oddiy usul (Wi-Fi), 3) kuzatuv (ba'zi Mac/Safari'da faqat shu ishlaydi)
-  const tryWatch=()=>{
-    try{
-      wid=navigator.geolocation.watchPosition(ok,e=>{ if(e&&e.code===1) fail(1); },{enableHighAccuracy:false,timeout:20000,maximumAge:600000});
-    }catch(e){ fail(2); return; }
-    tm=setTimeout(()=>fail(3),20000);
+  // 1) aniq kuzatuv; 2) hech narsa kelmasa oddiy usul (Wi-Fi, ba'zi Mac/Safari); 3) internet manzili bo'yicha taxminiy joy
+  const fallback=()=>{
+    if(done||best) return;
+    navigator.geolocation.getCurrentPosition(p=>{ ok(p); finish(); },e=>{ if(!best) fail(e&&e.code||3); },{enableHighAccuracy:false,timeout:12000,maximumAge:600000});
   };
-  navigator.geolocation.getCurrentPosition(ok,e1=>{
-    if(done) return;
-    if(e1&&e1.code===1) return fail(1);
-    navigator.geolocation.getCurrentPosition(ok,e2=>{
-      if(done) return;
-      if(e2&&e2.code===1) return fail(1);
-      tryWatch();
-    },{enableHighAccuracy:false,timeout:12000,maximumAge:600000});
-  },{enableHighAccuracy:true,timeout:6000,maximumAge:60000});
+  try{
+    wid=navigator.geolocation.watchPosition(ok,e=>{ if(e&&e.code===1) fail(1); },{enableHighAccuracy:true,timeout:30000,maximumAge:0});
+  }catch(e){ fail(2); return; }
+  tmFirst=setTimeout(fallback,GEO_FIRST_MS);
+  tm=setTimeout(()=>{ if(best) finish(); },GEO_MAX_MS);
 }
 
 function selectedPoint(){
@@ -2103,6 +2144,7 @@ RD(/^(.+) ichida xizmat topilmadi\.$/,m=>({en:`No services within ${m[1]}.`,ru:`
 RD(/^(.+) ichida jamoat joyi yo'q\.$/,m=>({en:`No public places within ${m[1]}.`,ru:`В пределах ${m[1]} общественных мест нет.`,fr:`Aucun lieu public à moins de ${m[1]}.`,de:`Keine öffentlichen Orte innerhalb von ${m[1]}.`}));
 RD(/^(.+) ichida$/,m=>({en:`within ${m[1]}`,ru:`в пределах ${m[1]}`,fr:`à moins de ${m[1]}`,de:`innerhalb von ${m[1]}`}));
 RD(/^Nusxalandi: (.+)$/,m=>({en:`Copied: ${m[1]}`,ru:`Скопировано: ${m[1]}`,fr:`Copié : ${m[1]}`,de:`Kopiert: ${m[1]}`}));
+R(/^Joylashuv aniqlandi: ±(.+) m$/,m=>({en:`Location found: ±${m[1]} m`,ru:`Местоположение найдено: ±${m[1]} м`,fr:`Position trouvée : ±${m[1]} m`,de:`Standort gefunden: ±${m[1]} m`}));
 R(/^Hisoblash nuqtasi: (.+)$/,m=>({en:`Distance origin: ${m[1]}`,ru:`Точка отсчёта: ${m[1]}`,fr:`Point de départ : ${m[1]}`,de:`Ausgangspunkt: ${m[1]}`}));
 /* qo'shimcha dinamik matnlar (joylashuv, taqqoslash, marshrut, jadval) */
 R(/^(.+) markazi$/,m=>{ if(!CITIES.concat(TOWNS).some(c=>c.name===m[1])) return null; const N=nm(m[1]); return {en:`${N} center`,ru:`${N} (центр)`,fr:`Centre de ${N}`,de:`Zentrum ${N}`}; });
@@ -2900,12 +2942,13 @@ function quickPick(k){
 }
 /* oxirgi aniqlangan joy (30 kun ichida) bilan ochiladi */
 { const sv=LS.get("ns_loc",null);
-  if(sv&&isFinite(sv.x)&&isFinite(sv.y)&&Date.now()-(+sv.t||0)<30*864e5)
-    state.user={x:Math.round(sv.x),y:Math.round(sv.y),label:sv.label==="Mening joylashuvim"?"Oxirgi joylashuvingiz":String(sv.label||"Oxirgi joylashuvingiz"),acc:+sv.acc||0}; }
+  if(sv&&isFinite(sv.x)&&isFinite(sv.y)&&Date.now()-(+sv.t||0)<30*864e5&&!String(sv.label||"").startsWith("Taxminiy"))
+    state.user={x:Math.round(sv.x),y:Math.round(sv.y),label:sv.label==="Mening joylashuvim"?"Oxirgi joylashuvingiz":String(sv.label||"Oxirgi joylashuvingiz"),acc:+sv.acc||0};
+  else state.user={...ll2w(71.672,40.998),label:"Joylashuv aniqlanmoqda…",acc:0,pending:true}; }   // joy hali noma'lum: xarita Namangan markazidan boshlanadi
 applyTheme();
 drawBase(); drawCountry(); renderLayers(); renderOrigin();
 const r0=svg.getBoundingClientRect(); pxW=Math.max(1,r0.width); pxH=Math.max(1,r0.height); sizeReal(); readColors();
-// boshlang'ich ko'rinish: Toshkent markazi, binolar ko'rinadigan masshtabda
+// boshlang'ich ko'rinish: foydalanuvchining oxirgi joyi, bo'lmasa Namangan markazi
 initPending=r0.width<50;
 { const w0=state.user.pending?clamp(pxW*5.5,3200,6500):W_MIN; setCenter(state.user.x,state.user.y+phoneShiftPx()*w0/(pxW||1),w0); }
 { const r0=userRegion(); state.region=r0.id; selectRegion(r0); }   // boshlanishda faqat foydalanuvchi turgan hudud
