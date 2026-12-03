@@ -420,7 +420,7 @@ function addressFor(x,y){
 }
 
 /* ---------- formatlash ---------- */
-const fmtKm = m => m<1000 ? `${Math.max(10,Math.round(m/10)*10)} m` : `${(m/1000).toFixed(m<10000?1:0).replace(".",",")} km`;
+const fmtKm = m => m<995 ? `${Math.max(10,Math.round(m/10)*10)} m` : `${(m/1000).toFixed(m<10000?1:0).replace(".",",")} km`;
 const fmtR = r => r.toFixed(1).replace(".",",");
 const fmtSum = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g," ")+" so'm";
 const toMin = t => {const [h,m]=t.split(":").map(Number);return h*60+m;};
@@ -1313,6 +1313,8 @@ function renderOverlays(){
   $("#gRoute").innerHTML=routeSvg;
   const m=state.mark;
   $("#gMark").innerHTML=m?`<g data-sx="${m.x}" data-sy="${m.y}" style="pointer-events:none"><path class="markpin" d="M0,0 C-2,-7 -11,-11 -11,-20 A11,11 0 1 1 11,-20 C11,-11 2,-7 0,0Z"/><circle class="markpin-dot" cy="-20" r="4"/></g>`:"";
+  const k=kpx(); // yangi belgilar darhol o'lchamlanadi: ko'rinish o'zgarishini kutsa, "Siz" nuqtasi ko'rinmay qoladi
+  wrap.querySelectorAll("#gUser [data-sx],#gMark [data-sx]").forEach(g=>g.setAttribute("transform",`translate(${g.dataset.sx} ${g.dataset.sy}) scale(${k})`));
 }
 /* Hisoblash nuqtasi: barcha masofalar shu nuqtadan. GPS bo'lsa aniq joylashuv, bo'lmasa koordinata yoki xaritadan tanlash. */
 let userPickT=0;
