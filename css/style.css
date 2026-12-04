@@ -1114,3 +1114,16 @@ html.has-rt:has(#cmpBar) .panel{padding-bottom:calc(240px + env(safe-area-inset-
   #layers button.lchip .n{position:absolute;top:2px;right:4px;font-size:8.5px}
 }
 .mapwrap.has-pick .pm.dot .ring{stroke:#fff;stroke-width:2.5}
+
+/* tanlovni tozalash tugmasi: tugmalar oldida; hech narsa yonmaganda xira */
+#layers .lchip.lclear{width:29px;padding:0;justify-content:center;flex:none;color:#fff;background:#dc2626;border-color:transparent}
+#layers .lchip.lclear svg.i{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:2.8;stroke-linecap:round}
+#layers .lchip.lclear:disabled{background:var(--surface);color:var(--muted);opacity:.65;cursor:default;transform:none}
+@media (max-width:560px){
+  #layers{grid-template-columns:30px repeat(5,minmax(0,1fr))}
+  #layers button.lchip.lclear{grid-row:span 2;width:auto;height:auto;border-radius:12px;font-size:0}
+}
+@media (max-width:560px){
+  #layers{grid-template-columns:28px repeat(5,minmax(0,1fr));gap:3px;right:53px}
+  #layers button.lchip{font-size:8.3px;letter-spacing:-.25px}
+}

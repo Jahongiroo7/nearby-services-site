@@ -1976,7 +1976,7 @@ function pickLayer(k){
   fitPoints([state.user,near[0].p],1.7);
 }
 function renderLayers(){
-  $("#layers").innerHTML=`<span class="lchip lead">${ic("map")} Xaritada</span>`+Object.entries(PTYPES).map(([k,t])=>
+  $("#layers").innerHTML=`<span class="lchip lead">${ic("map")} Xaritada</span><button type="button" class="lchip lclear" data-act="layers-clear" aria-label="Tanlovni tozalash" title="Tanlovni tozalash"${state.pick.size?"":" disabled"}><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>`+Object.entries(PTYPES).map(([k,t])=>
     `<button class="lchip" data-layer="${k}" aria-pressed="${state.pick.has(k)}"><span class="sq" style="background:${t.color}">${ic(k)}</span>${t.label} <span class="n">${places.filter(p=>p.t===k&&inRegion(p)).length}</span></button>`).join("");
 }
 
@@ -2057,6 +2057,7 @@ document.addEventListener("click",e=>{
   else if(a==="geolocate") geolocate();
   else if(a==="coord-toggle"){ const f=$("#ocoord"); f.hidden=!f.hidden; $("#ocerr").textContent=""; if(!f.hidden) $("#ocin").focus(); }
   else if(a==="clear-region") setRegion(null);
+  else if(a==="layers-clear"){ state.pick.clear(); syncPick(); render(); }
   else if(a==="gal-prev"||a==="gal-next"){ const g=act.closest(".galwrap").querySelector(".gallery"), f=g.firstElementChild; g.scrollBy({left:(a==="gal-next"?1:-1)*(f.offsetWidth+10),behavior:"smooth"}); }
   else if(a==="scope-local"){ if(!swNoClick) scopeLocal(true); }
   else if(a==="pick-region"){ state.pickOpen=false; setRegion(regionById(act.dataset.id)); }
