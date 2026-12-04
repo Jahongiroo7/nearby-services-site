@@ -254,7 +254,7 @@ a.tel{color:var(--accent-strong);font-weight:700;text-decoration:underline;text-
 .mapwrap[data-zoom="country"] .city.town text{font-size:10px}
 .mapwrap[data-zoom="near"] .city{display:none}
 .mapwrap[data-zoom="country"] .ctry{display:inline}
-.mapwrap[data-zoom="region"] .dlbl,.mapwrap[data-zoom="country"] .dlbl,.mapwrap[data-zoom="country"]:not(.has-region) .pm,.mapwrap[data-zoom="country"] .user .lbl,.mapwrap[data-zoom="region"] .mk use,.mapwrap[data-zoom="country"] .mk use,.mapwrap[data-zoom="region"] .mk .lbl,.mapwrap[data-zoom="country"] .mk .lbl,.mapwrap[data-zoom="region"] .roadlbl,.mapwrap[data-zoom="country"] .roadlbl{display:none}
+.mapwrap[data-zoom="region"] .dlbl,.mapwrap[data-zoom="country"] .dlbl,.mapwrap[data-zoom="country"]:not(.has-region):not(.has-pick) .pm,.mapwrap[data-zoom="country"] .user .lbl,.mapwrap[data-zoom="region"] .mk use,.mapwrap[data-zoom="country"] .mk use,.mapwrap[data-zoom="region"] .mk .lbl,.mapwrap[data-zoom="country"] .mk .lbl,.mapwrap[data-zoom="region"] .roadlbl,.mapwrap[data-zoom="country"] .roadlbl{display:none}
 .minor{fill:none;stroke:var(--map-minor);stroke-width:1.5;vector-effect:non-scaling-stroke}
 .park{fill:var(--map-park)}
 .air{fill:var(--map-air)}
@@ -295,8 +295,6 @@ a.tel{color:var(--accent-strong);font-weight:700;text-decoration:underline;text-
 .lchip .sq{width:21px;height:21px;border-radius:6px;display:grid;place-items:center;color:#fff}
 .lchip .sq svg.i{width:13px;height:13px;stroke-width:2.4}
 .lchip .n{opacity:.6;font-weight:500;font-variant-numeric:tabular-nums}
-.lchip[aria-pressed="false"]{color:var(--faint);box-shadow:none}
-.lchip[aria-pressed="false"] .sq{background:var(--border-strong) !important}
 .lchip.lead{padding:0 12px;background:var(--primary);color:var(--primary-ink);border-color:var(--primary);cursor:default}
 .zoom{position:absolute;top:12px;right:max(12px,env(safe-area-inset-right,0px));display:flex;flex-direction:column;background:var(--surface);border:1px solid var(--border);border-radius:12px;box-shadow:var(--shadow);overflow:hidden}
 .zoom button{width:40px;height:40px;border:0;background:transparent;display:grid;place-items:center;cursor:pointer}
@@ -1098,3 +1096,21 @@ html.has-rt:has(#cmpBar) .panel{padding-bottom:calc(240px + env(safe-area-inset-
 .search .micbtn{position:absolute;right:5px;top:50%;transform:translateY(-50%);width:34px;height:34px;border:0;border-radius:50%;background:transparent;color:var(--muted);display:grid;place-items:center;cursor:pointer;padding:0}
 .search .micbtn svg.i{position:static;transform:none;color:inherit}
 .search .micbtn[aria-pressed="true"]{background:#dc2626;color:#fff}
+
+/* qatlam tugmalari: hammasi ochiq turadi, faqat bosilgani yonadi */
+.layers{flex-wrap:wrap;overflow:visible;-webkit-mask-image:none;mask-image:none;pointer-events:none}
+.layers>*{pointer-events:auto}
+#layers .lchip{cursor:pointer}
+#layers button.lchip[aria-pressed="true"]{background:var(--pill-grad);color:#fff;border-color:#fff;box-shadow:0 0 0 2px var(--accent),0 0 16px 3px var(--accent)}
+#layers button.lchip[aria-pressed="true"] .sq{box-shadow:0 0 0 2px #fff}
+#layers button.lchip[aria-pressed="true"] .n{opacity:.9}
+#layers{gap:5px}
+#layers .lchip{height:29px;font-size:11.5px;gap:5px;padding:0 9px 0 4px}
+@media (max-width:560px){
+  #layers{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;left:max(6px,env(safe-area-inset-left,0px));right:56px;top:8px}
+  #layers .lchip.lead{display:none}
+  #layers button.lchip{position:relative;flex-direction:column;justify-content:center;gap:2px;height:auto;min-height:48px;padding:4px 0;border-radius:12px;font-size:8.8px;letter-spacing:-.2px;line-height:1.15;white-space:normal;text-align:center;overflow-wrap:anywhere;hyphens:auto}
+  #layers button.lchip .sq{width:20px;height:20px}
+  #layers button.lchip .n{position:absolute;top:2px;right:4px;font-size:8.5px}
+}
+.mapwrap.has-pick .pm.dot .ring{stroke:#fff;stroke-width:2.5}

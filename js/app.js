@@ -566,7 +566,7 @@ Object.entries(myReviews).forEach(([id,list])=>{ const s=byId(id); if(s) list.fo
 
 /* ---------- holat ---------- */
 const state={q:"",cat:"all",radius:0,minRating:0,openNow:false,ex:new Set(),sort:"dist",region:null,
-  layers:new Set(Object.keys(PTYPES)),sel:null,mark:null,user:{...USER0,label:"Joylashuv aniqlanmoqda…",acc:0,pending:true}};
+  layers:new Set(Object.keys(PTYPES)),pick:new Set(),sel:null,mark:null,user:{...USER0,label:"Joylashuv aniqlanmoqda…",acc:0,pending:true}};
 
 /* ---------- xarita ---------- */
 const svg=$("#map"), svgBase=$("#mapBase"), wrap=$("#mapwrap");
@@ -909,11 +909,11 @@ function applyView(){
   // belgilar o'lchami faqat masshtabga bog'liq: surishda (pan) qayta hisoblanmaydi — 1000+ element uchun tezlik
   // 2000+ element: belgilar qayta chizilganda hammasi bir marta, keyin faqat ko'rinib turganlari yangilanadi
   const all=markersDirty||k!==lastScaleK; lastScaleK=k;  // masshtab o'zgarsa hamma belgi yangilanadi: aks holda ko'rinmay turgan shahar nomlari eski (juda katta) o'lchamda qolib, yaqinlashganda ekranni to'sib qo'yadi
-  if(markersDirty){ scaledEls=[...wrap.querySelectorAll("[data-sx]")].map(g=>({g,x:+g.dataset.sx,y:+g.dataset.sy,mk:g.classList.contains("mk"),s:-1})); markersDirty=false; }
+  if(markersDirty){ scaledEls=[...wrap.querySelectorAll("[data-sx]")].map(g=>({g,x:+g.dataset.sx,y:+g.dataset.sy,mk:g.classList.contains("mk"),pm:g.classList.contains("pm"),s:-1})); markersDirty=false; }
   const mx=view.w*.2,my=view.h*.2,x0=view.x-mx,x1=view.x+view.w+mx,y0=view.y-my,y1=view.y+view.h+my;
   for(const e of scaledEls){
     if(!all&&(e.x<x0||e.x>x1||e.y<y0||e.y>y1)) continue;
-    const s=small&&e.mk?k*(zl==="country"?.3:.42):k;
+    const s=small&&e.mk?k*(state.pick.size&&e.pm?(zl==="country"?.7:.95):zl==="country"?.3:.42):k;
     if(e.s!==s){ e.s=s; e.g.setAttribute("transform",`translate(${e.x} ${e.y}) scale(${s})`); }
   }
   wrap.dataset.zoom = zl;
@@ -1191,7 +1191,7 @@ Object.entries(REALDATA).forEach(([rid,d])=>{
   const x=((window.NS_DATA&&window.NS_DATA.realx)||{})[rid]; if(!x) return;
   (x.stops||[]).forEach(([id,name,lat,lng,dist])=>{ const [o]=base([id,"stop",name||"Avtobus bekati",lat,lng,dist,"","","",""]); Object.assign(o,{t:"stop",desc:"Yo'nalish raqamlari va qatnov jadvali haqida ma'lumot yo'q.",area:`${o.district}, ${reg.name}`}); places.push(o); });
   (x.places||[]).forEach(([id,t,name,lat,lng,dist,src])=>{ const [o]=base([id,t,name,lat,lng,dist,"","","",""]); Object.assign(o,{t,src,desc:"",area:`${o.district}, ${reg.name}`}); places.push(o); });
-  for(const arr of [services,places]) arr.forEach(o=>{ if(o.region!==rid) return; if(x.tags[o.id]) o.ex=x.tags[o.id]; if(x.photos[o.id]) o.photos=x.photos[o.id]; });
+  for(const arr of [services,places]) arr.forEach(o=>{ if(o.region!==rid) return; if(x.tags[o.id]) o.ex=x.tags[o.id]; if(x.photos[o.id]) o.photos=x.photos[o.id]; const own=(((window.NS_DATA.realu||{})[rid])||{})[o.id]; if(own) o.photos=own.concat(o.photos||[]).slice(0,6); });
 });
 
 function drawCountry(){
@@ -1246,7 +1246,7 @@ function renderMarkers(list){
     if(!state.layers.has(p.t)||!inRegion(p))return;
     const sel=selId===p.id;
     if(dot){
-      if(k>=150&&!state.region&&!sel) return;     // butun mamlakat ko'rinishida jamoat joylari faqat viloyat tanlanganda
+      if(k>=150&&!state.region&&!sel&&!state.pick.size) return;     // butun mamlakat ko'rinishida jamoat joylari faqat viloyat tanlanganda
       if(!sel){ const g=gk(p.x,p.y); if(seenP.has(g)) return; seenP.add(g); }
       h+=`<g class="mk pm dot${sel?" sel":""}" data-kind="place" data-id="${p.id}" data-sx="${p.x}" data-sy="${p.y}">${sel?'<rect class="halo" x="-14" y="-14" width="28" height="28" rx="9"/>':""}<rect class="ring" x="-10" y="-10" width="20" height="20" rx="6" style="fill:${PTYPES[p.t].color}"/></g>`;
       return;
@@ -1261,6 +1261,7 @@ function renderMarkers(list){
   $("#gPlaces").innerHTML=h;
   h="";
   services.forEach(s=>{
+    if(state.pick.size&&s.id!==selId) return;
     if(!visible.has(s.id))return;
     const sel=selId===s.id;
     if(dot){
@@ -1682,11 +1683,12 @@ function render(){
   wrap.classList.toggle("has-region",!!state.region);
   wrap.classList.toggle("local-scope",!!state.region);
   renderLayers();
-  if((q||state.region)&&state.cat==="all"){
+  wrap.classList.toggle("has-pick",!!state.pick.size);
+  if(state.pick.size||((q||state.region)&&state.cat==="all")){
     const all=places.filter(p=>state.layers.has(p.t)&&inRegion(p)&&(!q||norm(`${p.name} ${PTYPES[p.t].one} ${p.district} ${p.area||""} ${lang!=="uz"?trText(p.name)+" "+trText(PTYPES[p.t].one)+" "+trText(p.district):""}`).includes(q)))
       .map(p=>({p,d:gdist(p,state.user)})).sort(state.sort==="rating"?(a,b)=>placeRating(b.p).r-placeRating(a.p).r||a.d-b.d:state.sort==="reviews"?(a,b)=>placeRating(b.p).n-placeRating(a.p).n||a.d-b.d:(a,b)=>placeScore(a.p,a.d)-placeScore(b.p,b.d));
     const lim=state.allPlaces?all.length:(matchMedia("(max-width:860px)").matches?5:24), shown=all.slice(0,lim);
-    $("#placeHits").innerHTML=all.length?`<div class="sec"><div class="subhead"><span>Jamoat joylari</span><span class="muted">${all.length} ta</span></div>
+    $("#placeHits").innerHTML=all.length?`<div class="sec"><div class="subhead"><span>${state.pick.size===1?PTYPES[[...state.pick][0]].label:"Jamoat joylari"}</span><span class="muted">${all.length} ta</span></div>
       <ul class="results">${shown.map(r=>placeCardHtml(r.p,r.d)).join("")}</ul>
       ${all.length>lim?`<button class="btn sm" data-act="more-places">Yana ${all.length-lim} tasini ko'rsatish</button>`:""}</div>`
       :(state.region&&!q?`<p class="muted" style="margin:0">Xaritada jamoat joylari qatlami yoqilmagan.</p>`:"");
@@ -1731,11 +1733,11 @@ const telHref=ph=>"tel:"+String(ph).replace(/[^\d+]/g,"");
 /* Aynan shu joyning rasmi (Wikimedia Commons): muallif va litsenziya rasm ustida */
 function realGallery(o){
   if(!o.photos||!o.photos.length) return "";
-  const many=o.photos.length>1;
-  return `<div class="galwrap"><div class="gallery${many?"":" one"}" role="group" aria-label="Rasmlar">${o.photos.map(([src,page,a,l])=>`<figure><img src="${esc(src)}" alt="${esc(o.name)}" loading="lazy" decoding="async"><a class="credit" href="${esc(page)}" target="_blank" rel="noopener noreferrer" title="${esc(a)} · ${esc(l)} · Wikimedia Commons">© ${esc(a)} · ${esc(l)}</a></figure>`).join("")}</div>
+  const many=o.photos.length>1, wiki=o.photos.some(p=>p[1]);   // sahifa manzili bor rasm - Wikimedia Commons'dan, bo'lmasa o'zimizniki
+  return `<div class="galwrap"><div class="gallery${many?"":" one"}" role="group" aria-label="Rasmlar">${o.photos.map(([src,page,a,l])=>`<figure><img src="${esc(src)}" alt="${esc(o.name)}" loading="lazy" decoding="async">${page?`<a class="credit" href="${esc(page)}" target="_blank" rel="noopener noreferrer" title="${esc(a)} · ${esc(l)} · Wikimedia Commons">© ${esc(a)} · ${esc(l)}</a>`:`<span class="credit">© ${esc(a)}</span>`}</figure>`).join("")}</div>
     ${many?`<button type="button" class="garrow prev" data-act="gal-prev" aria-label="Oldingi rasm" disabled>${ic("back")}</button>
     <button type="button" class="garrow next" data-act="gal-next" aria-label="Keyingi rasm">${ic("back")}</button>`:""}</div>
-    <p class="gnote">Haqiqiy foto, Wikimedia Commons</p>`;
+    <p class="gnote">${wiki?"Haqiqiy foto, Wikimedia Commons":"Haqiqiy foto"}</p>`;
 }
 function exRows(o){
   const x=o.ex||{}, ll=toLatLng(o.x,o.y);
@@ -1957,10 +1959,25 @@ function handleMapClick(e,target){
   openPoint(p); revealPanelOnPhone();
 }
 
-/* ---------- qatlam tugmalari ---------- */
+/* ---------- qatlam tugmalari ----------
+   Hech biri yonmagan bo'lsa xaritada hammasi ko'rinadi; bosilgani yonadi va faqat o'sha turlar qoladi (bir nechtasini yoqsa bo'ladi). */
+function syncPick(){ state.layers=new Set(state.pick.size?state.pick:Object.keys(PTYPES)); state.allPlaces=false; }
+function pickLayer(k){
+  const on=!state.pick.delete(k); if(on) state.pick.add(k);
+  syncPick();
+  if(!vDetail.hidden) showList();
+  render();
+  if(!on) return;
+  const near=places.filter(p=>p.t===k&&inRegion(p)).map(p=>({p,d:gdist(p,state.user)})).sort((a,b)=>a.d-b.d);
+  if(!near.length){ toast("Bu hududda bunday joy topilmadi"); return; }
+  const top=$("#panel"); if(top) top.scrollTop=0;
+  const inView=({p})=>p.x>view.x&&p.x<view.x+view.w&&p.y>view.y+view.h*.2&&p.y<view.y+view.h*.55;
+  if(near.some(inView)) return;   // ko'rinib turgan bo'lsa xarita joyidan siljimaydi
+  fitPoints([state.user,near[0].p],1.7);
+}
 function renderLayers(){
   $("#layers").innerHTML=`<span class="lchip lead">${ic("map")} Xaritada</span>`+Object.entries(PTYPES).map(([k,t])=>
-    `<button class="lchip" data-layer="${k}" aria-pressed="${state.layers.has(k)}"><span class="sq" style="background:${t.color}">${ic(k)}</span>${t.label} <span class="n">${places.filter(p=>p.t===k&&inRegion(p)).length}</span></button>`).join("");
+    `<button class="lchip" data-layer="${k}" aria-pressed="${state.pick.has(k)}"><span class="sq" style="background:${t.color}">${ic(k)}</span>${t.label} <span class="n">${places.filter(p=>p.t===k&&inRegion(p)).length}</span></button>`).join("");
 }
 
 /* ---------- sharh ---------- */
@@ -2009,12 +2026,7 @@ document.addEventListener("click",e=>{
   const cat=e.target.closest("[data-cat]");
   if(cat){ state.cat=cat.dataset.cat; render(); return; }
   const layer=e.target.closest("[data-layer]");
-  if(layer){ const k=layer.dataset.layer, on=!state.layers.has(k);
-    on?state.layers.add(k):state.layers.delete(k);
-    if(vDetail.hidden) render(); else { renderLayers(); renderMarkers(filtered(false)); }
-    // viloyat tanlangan bo'lsa, yoqilgan qatlam joylarini xaritada ko'rsatish
-    if(on&&state.region){ const pts=places.filter(p=>p.t===k&&inRegion(p)); if(pts.length) fitPoints(pts,1.4); }
-    return; }
+  if(layer){ pickLayer(layer.dataset.layer); return; }
   if(e.target.closest('[data-act="more-places"]')){ state.allPlaces=true; render(); return; }
   const rb=e.target.closest("#segRadius button");
   if(rb){ state.radius=+rb.dataset.v; setPressed($("#segRadius"),rb.dataset.v); render();
@@ -2050,7 +2062,7 @@ document.addEventListener("click",e=>{
   else if(a==="pick-region"){ state.pickOpen=false; setRegion(regionById(act.dataset.id)); }
   else if(a==="scope-country"){ if(!swNoClick) scopeCountry(); }
   else if(a==="more-list"){ loadMore(); }
-  else if(a==="reset"){ state.region=null;selectRegion(null);state.cat="all";state.radius=0;state.minRating=0;state.openNow=false;state.ex.clear();state.fav=false;state.q="";$("#q").value="";$("#openNow").checked=false;setPressed($("#segRadius"),0);setPressed($("#segRating"),0);render(); }
+  else if(a==="reset"){ state.region=null;selectRegion(null);state.cat="all";state.radius=0;state.minRating=0;state.openNow=false;state.ex.clear();state.pick.clear();syncPick();state.fav=false;state.q="";$("#q").value="";$("#openNow").checked=false;setPressed($("#segRadius"),0);setPressed($("#segRating"),0);render(); }
 });
 document.addEventListener("mouseover",e=>{
   const c=e.target.closest(".card[data-open]");
