@@ -3015,6 +3015,28 @@ initPending=r0.width<50;
 { const r0=userRegion(); state.region=r0.id; selectRegion(r0); }   // boshlanishda faqat foydalanuvchi turgan hudud
 render();
 if("ResizeObserver" in window) new ResizeObserver(measure).observe(svg); else addEventListener("resize",measure);
+/* Kompyuterda panel va xarita orasidagi chegarani surib, panel enini o'zgartirish (tanlov eslab qolinadi; ikki marta bosish - standart) */
+{ const app=document.querySelector(".app"), pn=document.getElementById("panel");
+  if(app&&pn){
+    const g=document.createElement("div"); g.className="pgrip"; g.tabIndex=0; g.setAttribute("role","separator"); g.setAttribute("aria-orientation","vertical"); g.setAttribute("aria-label","Panel enini o'zgartirish"); g.title="Panel enini o'zgartirish";
+    app.appendChild(g);
+    const KEY="ns_pw", wide=matchMedia("(min-width:861px)"), MIN=320;
+    let want=+LS.get(KEY,0)||0;
+    const max=()=>Math.max(MIN,Math.min(760,Math.round(app.clientWidth*.65)));
+    const place=()=>{ if(!wide.matches) return; const w=pn.getBoundingClientRect().width; g.style.left=(pn.offsetLeft+pn.offsetWidth)+"px"; g.style.top=pn.offsetTop+"px"; g.style.height=pn.offsetHeight+"px"; g.setAttribute("aria-valuenow",String(Math.round(w))); };
+    const apply=()=>{ if(want&&wide.matches) app.style.setProperty("--pw",clamp(want,MIN,max())+"px"); else app.style.removeProperty("--pw"); place(); };
+    const save=()=>{ LS.set(KEY,want); };
+    let drag=null;
+    g.addEventListener("pointerdown",e=>{ if(e.button) return; drag={x:e.clientX,w:pn.offsetWidth}; try{ g.setPointerCapture(e.pointerId); }catch(_){} g.classList.add("on"); document.documentElement.classList.add("pgrip-drag"); e.preventDefault(); });
+    g.addEventListener("pointermove",e=>{ if(!drag) return; want=Math.round(clamp(drag.w+e.clientX-drag.x,MIN,max())); apply(); });
+    const end=()=>{ if(!drag) return; drag=null; g.classList.remove("on"); document.documentElement.classList.remove("pgrip-drag"); save(); };
+    g.addEventListener("pointerup",end); g.addEventListener("pointercancel",end); g.addEventListener("lostpointercapture",end);
+    g.addEventListener("dblclick",()=>{ want=0; save(); apply(); });
+    g.addEventListener("keydown",e=>{ const d=e.key==="ArrowLeft"?-24:e.key==="ArrowRight"?24:0; if(!d) return; e.preventDefault(); want=clamp(pn.offsetWidth+d,MIN,max()); save(); apply(); });
+    if("ResizeObserver" in window){ const ro=new ResizeObserver(place); ro.observe(pn); ro.observe(app); }
+    addEventListener("resize",apply); wide.addEventListener("change",apply); apply();
+  }
+}
 initI18n();
 routeFromHash();
 pRoute();
@@ -3032,24 +3054,26 @@ setTimeout(()=>idle(()=>{ try{
   if(area&&!area._g) stepGen(graphGen(area));
 }catch(e){} }),2500);
 })();
-// telefon: pastdan tortib chiqariladigan panel (peek / yarim / to'liq)
+// telefon: pastdan tortib chiqariladigan panel (yashirin / peek / yarim / to'liq)
 (function(){
   const mq=matchMedia("(max-width:860px)"), app=document.querySelector(".app"), panel=document.getElementById("panel");
   if(!app||!panel) return;
   const hd=document.createElement("div"); hd.className="sheet-h"; hd.setAttribute("role","button"); hd.setAttribute("aria-label","Panelni ochish yoki yopish"); hd.innerHTML="<i></i>"; panel.prepend(hd);
-  let idx=1, cur=0;
-  const pts=()=>{ const H=app.clientHeight; return [Math.min(250,H*.36),H*.52,H-6]; };
-  function set(px,anim){ cur=px; const H=app.clientHeight; app.style.setProperty("--sh",Math.round(px)+"px"); if(!drag) app.style.setProperty("--mb",Math.round(px>H-40?pts()[1]:px)+"px"); panel.style.transition=anim?"height .28s cubic-bezier(.2,.8,.2,1)":"none"; app.dataset.snap=px>H-40?"full":px>H*.4?"half":"peek"; }
-  function go(i){ idx=i; set(pts()[i],true); }
+  let idx=2, cur=0;
+  const HIDE=30;   // to'liq pastga surilganda faqat o'rtadagi chiziq qoladi
+  const pts=()=>{ const H=app.clientHeight; return [HIDE,Math.min(250,H*.36),H*.52,H-6]; };
+  function set(px,anim){ cur=px; const H=app.clientHeight; app.style.setProperty("--sh",Math.round(px)+"px"); if(!drag) app.style.setProperty("--mb",Math.round(px>H-40?pts()[2]:px)+"px"); panel.style.transition=anim?"height .28s cubic-bezier(.2,.8,.2,1)":"none"; app.dataset.snap=px>H-40?"full":px>H*.4?"half":px>HIDE+40?"peek":"hidden"; }
+  function go(i){ idx=i; if(!i) panel.scrollTop=0; set(pts()[i],true); }
   function apply(){ if(mq.matches) go(idx); else { app.style.removeProperty("--sh"); app.style.removeProperty("--mb"); delete app.dataset.snap; panel.style.transition=""; } }
   let sy=0,sh=0,drag=false,moved=false;
   hd.addEventListener("pointerdown",e=>{ drag=true; moved=false; sy=e.clientY; sh=cur; try{hd.setPointerCapture(e.pointerId);}catch(_){} });
-  hd.addEventListener("pointermove",e=>{ if(!drag) return; const dy=sy-e.clientY; if(Math.abs(dy)>4) moved=true; const H=app.clientHeight; set(Math.max(110,Math.min(H-6,sh+dy)),false); });
-  const end=e=>{ if(!drag) return; drag=false; if(!moved){ go((idx+1)%3); return; } const p=pts(); let b=0; p.forEach((v,i)=>{ if(Math.abs(v-cur)<Math.abs(p[b]-cur)) b=i; }); go(b); };
+  hd.addEventListener("pointermove",e=>{ if(!drag) return; const dy=sy-e.clientY; if(Math.abs(dy)>4) moved=true; const H=app.clientHeight; set(Math.max(HIDE,Math.min(H-6,sh+dy)),false); });
+  // chiziqni bosish: yashirin -> yarim; qolganida peek -> yarim -> to'liq. Yashirindan ozgina yuqoriga surilsa ham panel chiqadi.
+  const end=e=>{ if(!drag) return; drag=false; if(!moved){ go(idx===0?2:idx%3+1); return; } const p=pts(), from=sh<=HIDE+4&&cur>HIDE+24?1:0; let b=from; p.forEach((v,i)=>{ if(i>=from&&Math.abs(v-cur)<Math.abs(p[b]-cur)) b=i; }); go(b); };
   hd.addEventListener("pointerup",end); hd.addEventListener("pointercancel",end);
   mq.addEventListener("change",apply); addEventListener("resize",()=>{ if(mq.matches) set(pts()[idx],false); });
   const vd=document.getElementById("viewDetail");
-  if(vd) new MutationObserver(()=>{ if(mq.matches&&!vd.hidden&&idx===0) go(1); }).observe(vd,{attributes:true,attributeFilter:["hidden"]});
-  const q=document.getElementById("q"); if(q) q.addEventListener("focus",()=>{ if(mq.matches&&idx===0) go(1); });
+  if(vd) new MutationObserver(ms=>{ if(mq.matches&&!vd.hidden&&(idx===0||(idx===1&&ms.some(m=>m.type==="attributes")))) go(2); }).observe(vd,{attributes:true,attributeFilter:["hidden"],childList:true});
+  const q=document.getElementById("q"); if(q) q.addEventListener("focus",()=>{ if(mq.matches&&idx<=1) go(2); });
   apply();
 })();
