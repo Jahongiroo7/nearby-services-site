@@ -94,7 +94,8 @@ const PTYPES = {
   airport:{label:"Aeroport",one:"Aeroport",color:"#334155",hours:"Har kuni, 24 soat"},
   museum:{label:"Muzeylar",one:"Muzey",color:"#7f1d1d",hours:"Se–Ya, 10:00–17:00"},
   med:{label:"Shifoxonalar",one:"Shifoxona",color:"#dc2626",hours:""},
-  bank:{label:"Banklar",one:"Bank",color:"#0f766e",hours:""}
+  bank:{label:"Banklar",one:"Bank",color:"#0f766e",hours:""},
+  stop:{label:"Bekatlar",one:"Avtobus bekati",color:"#a16207",hours:""}
 };
 const DAYS = ["Du","Se","Ch","Pa","Ju","Sh","Ya"];
 const DAYS_FULL = ["dushanba","seshanba","chorshanba","payshanba","juma","shanba","yakshanba"];
@@ -564,7 +565,7 @@ function applyReview(s,r){ s.rating = s.count ? (s.rating*s.count + r.stars)/(s.
 Object.entries(myReviews).forEach(([id,list])=>{ const s=byId(id); if(s) list.forEach(r=>applyReview(s,r)); });
 
 /* ---------- holat ---------- */
-const state={q:"",cat:"all",radius:0,minRating:0,openNow:false,sort:"dist",region:null,
+const state={q:"",cat:"all",radius:0,minRating:0,openNow:false,ex:new Set(),sort:"dist",region:null,
   layers:new Set(Object.keys(PTYPES)),sel:null,mark:null,user:{...USER0,label:"Joylashuv aniqlanmoqda…",acc:0,pending:true}};
 
 /* ---------- xarita ---------- */
@@ -1187,6 +1188,9 @@ Object.entries(REALDATA).forEach(([rid,d])=>{
     const o={id,name,x:Math.round(w.x),y:Math.round(w.y),region:rid,district:dist||reg.short,phone,address:addr,web,osm:true}; osmHours(o,hrs); return [o,type]; };
   d.s.forEach(r=>{ const [o,cat]=base(r); Object.assign(o,{cat,desc:r[10],rating:0,count:0,reviews:[],prices:[]}); services.push(o); (myReviews[o.id]||[]).forEach(rv=>applyReview(o,rv)); });
   d.p.forEach(r=>{ const [o,t]=base(r); Object.assign(o,{t,desc:"",area:`${o.district}, ${reg.name}`}); places.push(o); });
+  const x=((window.NS_DATA&&window.NS_DATA.realx)||{})[rid]; if(!x) return;
+  (x.stops||[]).forEach(([id,name,lat,lng,dist])=>{ const [o]=base([id,"stop",name||"Avtobus bekati",lat,lng,dist,"","","",""]); Object.assign(o,{t:"stop",desc:"Yo'nalish raqamlari va qatnov jadvali haqida ma'lumot yo'q.",area:`${o.district}, ${reg.name}`}); places.push(o); });
+  for(const arr of [services,places]) arr.forEach(o=>{ if(o.region!==rid) return; if(x.tags[o.id]) o.ex=x.tags[o.id]; if(x.photos[o.id]) o.photos=x.photos[o.id]; });
 });
 
 function drawCountry(){
@@ -1453,6 +1457,8 @@ function selectedPoint(){
 /* ---------- filtrlash va ro'yxat ---------- */
 const norm = s => String(s).toLowerCase().replace(/[‘’ʻʼ`´]/g,"'").trim();
 function matches(s,q){ return norm(`${s.name} ${CATS[s.cat].label} ${s.district} ${regionById(s.region||"ts").name} ${s.address} ${s.desc||""} ${lang!=="uz"?trText(CATS[s.cat].label)+" "+trText(s.desc||"")+" "+trText(s.district)+" "+trText(regionById(s.region||"ts").name):""}`).includes(q); }
+/* Qo'shimcha filtrlar: faqat ma'lumotda belgilangani hisobga olinadi */
+const EXF={h24:["24/7",s=>!!s.h24],phone:["Telefoni bor",s=>!!s.phone],dl:["Yetkazib berish",s=>!!(s.ex&&s.ex.dl)],card:["Karta bilan to'lov",s=>!!(s.ex&&s.ex.card)],wc:["Aravachaga qulay",s=>!!(s.ex&&s.ex.wc)]};
 function filtered(ignoreCat){
   const q=norm(state.q);
   let arr=services.map(s=>({s,d:gdist(s,state.user)})).filter(({s,d})=>
@@ -1460,6 +1466,7 @@ function filtered(ignoreCat){
     (!state.radius||d<=state.radius*1000) &&
     (!state.minRating||(s.count>0&&s.rating>=state.minRating)) &&
     (!state.openNow||status(s).open) &&
+    [...state.ex].every(k=>EXF[k][1](s)) &&
     (!q||matches(s,q)) &&
     (!state.fav||FAV.has(s.id)) &&
     (!state.region||(s.region||"ts")===state.region));
@@ -1644,7 +1651,7 @@ function loadMore(){
   ul.insertAdjacentHTML("beforeend",curList.slice(from,state.listLimit).map(r=>cardHtml(r.s,r.d)).join("")+(rest>0?moreLi(Math.min(40,rest)):""));
   armMore();
 }
-function updFilterBtn(){ const b=document.getElementById("fcnt"); if(!b) return; const n=(state.radius?1:0)+(state.minRating?1:0)+(state.openNow?1:0)+(state.sort&&state.sort!=="dist"?1:0); b.textContent=n; b.hidden=!n; }
+function updFilterBtn(){ const b=document.getElementById("fcnt"); if(!b) return; const n=(state.radius?1:0)+(state.minRating?1:0)+(state.openNow?1:0)+state.ex.size+(state.sort&&state.sort!=="dist"?1:0); b.textContent=n; b.hidden=!n; }
 function render(){
   updFilterBtn();
   $("#regionBar").innerHTML=regionBarHtml();
@@ -1657,11 +1664,13 @@ function render(){
   if(state.radius) sub.push(`${state.radius} km radiusda`);
   if(state.minRating) sub.push(`reyting ${fmtR(state.minRating)}+`);
   if(state.openNow) sub.push("hozir ochiq");
+  state.ex.forEach(k=>sub.push(EXF[k][0]));
+  document.querySelectorAll("#segExtra button").forEach(b=>b.setAttribute("aria-pressed",String(state.ex.has(b.dataset.x))));
   sub.push("to'g'ri chiziq masofasi"); sub.push({dist:"eng yaqini birinchi",rating:"reyting bo'yicha",reviews:"sharhlar soni bo'yicha"}[state.sort]);
   $("#rcount").textContent=`${list.length} ta xizmat`;
   $("#rsub").textContent=sub.join(" · ");
   // ro'yxat 1000+ bo'lishi mumkin: 80 tadan ko'rsatiladi; filtr o'zgarsa hisob boshidan
-  const lkey=JSON.stringify([state.q,state.cat,state.radius,state.minRating,state.openNow,state.sort,state.region]);
+  const lkey=JSON.stringify([state.q,state.cat,state.radius,state.minRating,state.openNow,state.sort,state.region,[...state.ex]]);
   if(lkey!==state.listKey){ const first=state.listKey===undefined||state.listKey===null; state.listKey=lkey; state.listLimit=40; if(!first) $("#panel").scrollTop=0; }
   curList=list;
   $("#results").innerHTML=list.length?list.slice(0,state.listLimit).map(r=>cardHtml(r.s,r.d)).join("")+
@@ -1718,7 +1727,25 @@ function nearbyPlacesHtml(pt,maxM,limit,excludeId){
 }
 const dsec=(icon,title,rows)=>`<section class="dsec"><h3>${ic(icon)} ${title}</h3><dl class="info">${rows}</dl></section>`;
 const telHref=ph=>"tel:"+String(ph).replace(/[^\d+]/g,"");
-const srcRow=o=>`<div><dt>${ic("map")} Manba</dt><dd><a href="${osmUrl(o.id)}" target="_blank" rel="noopener noreferrer">OpenStreetMap</a>${o.web?` · <a href="${esc(o.web)}" target="_blank" rel="noopener noreferrer">Veb-sayt</a>`:""}</dd></div>`;
+/* Aynan shu joyning rasmi (Wikimedia Commons): muallif va litsenziya rasm ustida */
+function realGallery(o){
+  if(!o.photos||!o.photos.length) return "";
+  const many=o.photos.length>1;
+  return `<div class="galwrap"><div class="gallery${many?"":" one"}" role="group" aria-label="Rasmlar">${o.photos.map(([src,page,a,l])=>`<figure><img src="${esc(src)}" alt="${esc(o.name)}" loading="lazy" decoding="async"><a class="credit" href="${esc(page)}" target="_blank" rel="noopener noreferrer" title="${esc(a)} · ${esc(l)} · Wikimedia Commons">© ${esc(a)} · ${esc(l)}</a></figure>`).join("")}</div>
+    ${many?`<button type="button" class="garrow prev" data-act="gal-prev" aria-label="Oldingi rasm" disabled>${ic("back")}</button>
+    <button type="button" class="garrow next" data-act="gal-next" aria-label="Keyingi rasm">${ic("back")}</button>`:""}</div>
+    <p class="gnote">Haqiqiy foto, Wikimedia Commons</p>`;
+}
+function exRows(o){
+  const x=o.ex||{}, ll=toLatLng(o.x,o.y);
+  const has=[x.dl&&"Yetkazib berish",x.card&&"Karta bilan to'lov",x.wc&&"Aravachaga qulay",x.wifi&&"Wi-Fi"].filter(Boolean);
+  const soc=[x.tg&&["Telegram",x.tg],x.ig&&["Instagram",x.ig]].filter(Boolean);
+  const a=(t,u)=>`<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${t}</a>`;
+  return (has.length?`<div><dt>${ic("star")} Qulayliklar</dt><dd>${has.map(h=>`<span class="pill">${h}</span>`).join(" ")}</dd></div>`:"")+
+    (soc.length?`<div><dt>${ic("copy")} Ijtimoiy tarmoq</dt><dd>${soc.map(s=>a(s[0],s[1])).join(" · ")}</dd></div>`:"")+
+    `<div><dt>${ic("pin")} Ma'lumot yetishmayaptimi?</dt><dd>${a("OpenStreetMap'ga yozib yuboring",`https://www.openstreetmap.org/note/new#map=19/${ll.lat.toFixed(6)}/${ll.lng.toFixed(6)}`)}</dd></div>`;
+}
+const srcRow=o=>exRows(o)+`<div><dt>${ic("map")} Manba</dt><dd><a href="${osmUrl(o.id)}" target="_blank" rel="noopener noreferrer">OpenStreetMap</a>${o.web?` · <a href="${esc(o.web)}" target="_blank" rel="noopener noreferrer">Veb-sayt</a>`:""}</dd></div>`;
 const noPhoneRow=()=>`<div><dt>${ic("phone")} Telefon</dt><dd><span class="muted">Kiritilmagan</span></dd></div>`;
 const phoneRow=(ph,real)=>`<div><dt>${ic("phone")} Telefon</dt><dd><a class="tel" href="${telHref(ph)}">${esc(ph)}</a><button class="btn sm" data-act="copy" data-copy="${esc(ph)}">${ic("copy")} Nusxa</button>${real?"":`<span class="phnote">Namuna raqam, haqiqiy emas</span>`}</dd></div>`;
 function coordRow(p){
@@ -1738,7 +1765,7 @@ function openService(id,opts={}){
     <div class="dhead"><span class="dicon logo">${serviceLogo(s)}</span>
       <div class="dtitle"><span class="eyebrow">${c.label}</span><h2>${esc(s.name)}</h2>
       <div class="cline">${ratingHtml(s)}<span class="pill ${stCls(st)}">${st.text}</span></div></div></div>
-    ${s.osm?"":galleryHtml(s.cat,c.color,s.id)}
+    ${s.osm?realGallery(s):galleryHtml(s.cat,c.color,s.id)}
     <div class="actions">
       ${mapLinks(s)}<button class="btn btn-primary" data-act="route">${ic("route")} Yo'nalish</button>
       ${s.phone?`<a class="btn btn-accent" href="${telHref(s.phone)}">${ic("phone")} Qo'ng'iroq qilish</a>`:""}
@@ -1777,7 +1804,7 @@ function openPlace(id,opts={}){
     <div class="dhead"><span class="dicon sq" style="background:${t.color}">${ic(p.t)}</span>
       <div class="dtitle"><span class="eyebrow">${t.one}</span><h2>${esc(p.name)}</h2>${p.osm?"":`<span class="muted"><span class="rt">★ ${fmtR(placeRating(p).r)}</span> · <span>${placeRating(p).n} ta baho</span></span>`}</div></div>
     ${p.desc?`<p class="desc">${esc(p.desc)}</p>`:""}
-    ${p.osm?"":galleryHtml(p.t,t.color,p.id)}
+    ${p.osm?realGallery(p):galleryHtml(p.t,t.color,p.id)}
     <div class="actions">${mapLinks(p)}<button class="btn btn-primary" data-act="route">${ic("route")} Yo'nalish</button><button class="btn" data-act="share">${ic("copy")} Ulashish</button><button class="btn" data-act="rt" data-id="${p.id}" aria-pressed="${ROUTE.includes(p.id)}"><span class="ri">${ROUTE.includes(p.id)?"\u2714":"\u2795"}</span> <span class="rt">${ROUTE.includes(p.id)?"Marshrutda":"Marshrutga"}</span></button><button class="btn" data-act="report" data-id="${p.id}">⚑ Xato haqida</button></div>
     ${dsec("building","Umumiy ma'lumot",`<div><dt>${ic("building")} Hudud</dt><dd>${esc(p.area||`${p.district} tumani, Toshkent`)}</dd></div><div><dt>${ic("clock")} Ish vaqti</dt><dd>${p.osm?hoursText(p):`${t.hours} <span class="muted small">(taxminiy)</span>`}</dd></div>`+(p.osm?(p.phone?phoneRow(p.phone,true):noPhoneRow())+(p.address?`<div><dt>${ic("pin")} Manzil</dt><dd>${esc(p.address)}</dd></div>`:"")+srcRow(p):""))}
     ${dsec("route","Masofa va yo'l",`<div><dt>${ic("route")} Sizdan</dt><dd>${routeHtml(p)}</dd></div>`)}
@@ -1991,6 +2018,8 @@ document.addEventListener("click",e=>{
   const rb=e.target.closest("#segRadius button");
   if(rb){ state.radius=+rb.dataset.v; setPressed($("#segRadius"),rb.dataset.v); render();
     if(state.radius){const r=state.radius*1000;flyTo(state.user.x,state.user.y,Math.max(2.3*r,2.3*r*pxW/pxH));} return; }
+  const xb=e.target.closest("#segExtra button");
+  if(xb){ const k=xb.dataset.x; if(!state.ex.delete(k)) state.ex.add(k); render(); return; }
   const gb=e.target.closest("#segRating button");
   if(gb){ state.minRating=+gb.dataset.v; setPressed($("#segRating"),gb.dataset.v); render(); return; }
   if(state.pickOpen&&!e.target.closest("#regPick,#mapScope,#panelScope,#regionBar")){ state.pickOpen=false; renderPick(); }
@@ -2020,7 +2049,7 @@ document.addEventListener("click",e=>{
   else if(a==="pick-region"){ state.pickOpen=false; setRegion(regionById(act.dataset.id)); }
   else if(a==="scope-country"){ if(!swNoClick) scopeCountry(); }
   else if(a==="more-list"){ loadMore(); }
-  else if(a==="reset"){ state.region=null;selectRegion(null);state.cat="all";state.radius=0;state.minRating=0;state.openNow=false;state.fav=false;state.q="";$("#q").value="";$("#openNow").checked=false;setPressed($("#segRadius"),0);setPressed($("#segRating"),0);render(); }
+  else if(a==="reset"){ state.region=null;selectRegion(null);state.cat="all";state.radius=0;state.minRating=0;state.openNow=false;state.ex.clear();state.fav=false;state.q="";$("#q").value="";$("#openNow").checked=false;setPressed($("#segRadius"),0);setPressed($("#segRating"),0);render(); }
 });
 document.addEventListener("mouseover",e=>{
   const c=e.target.closest(".card[data-open]");
@@ -2042,6 +2071,22 @@ $("#layers").addEventListener("wheel",e=>{
   el.scrollLeft+=d*(e.deltaMode===1?30:1);
 },{passive:false});
 $("#openNow").addEventListener("change",e=>{ state.openNow=e.target.checked; render(); });
+/* Ovozli qidiruv: faqat brauzer qo'llasa tugma chiqadi (Android ilova ichida odatda yo'q) */
+{ const SR=window.SpeechRecognition||window.webkitSpeechRecognition, box=document.querySelector(".search");
+  if(SR&&box){
+    const b=document.createElement("button"); b.type="button"; b.className="micbtn"; b.setAttribute("aria-label","Ovozli qidiruv"); b.title="Ovozli qidiruv"; b.setAttribute("aria-pressed","false"); b.innerHTML=ic("mic");
+    box.appendChild(b); box.classList.add("has-mic");
+    let rec=null;
+    b.addEventListener("click",()=>{
+      if(rec){ rec.stop(); return; }
+      rec=new SR(); rec.lang={uz:"uz-UZ",en:"en-US",ru:"ru-RU",fr:"fr-FR",de:"de-DE"}[lang]||"uz-UZ"; rec.interimResults=false; rec.maxAlternatives=1;
+      rec.onresult=e=>{ const t=e.results[0][0].transcript.replace(/[.!?]+$/,"").trim(), q=$("#q"); q.value=t; q.focus(); q.dispatchEvent(new Event("input",{bubbles:true})); };
+      rec.onerror=e=>toast(e.error==="not-allowed"||e.error==="service-not-allowed"?"Mikrofonga ruxsat berilmagan":"Ovoz tanilmadi, qayta urinib ko'ring");
+      rec.onend=()=>{ rec=null; b.setAttribute("aria-pressed","false"); };
+      try{ rec.start(); b.setAttribute("aria-pressed","true"); }catch(_){ rec=null; }
+    });
+  }
+}
 $("#sort").addEventListener("change",e=>{ state.sort=e.target.value; render(); });
 
 /* ---------- ishga tushirish ---------- */
