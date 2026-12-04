@@ -1190,6 +1190,7 @@ Object.entries(REALDATA).forEach(([rid,d])=>{
   d.p.forEach(r=>{ const [o,t]=base(r); Object.assign(o,{t,desc:"",area:`${o.district}, ${reg.name}`}); places.push(o); });
   const x=((window.NS_DATA&&window.NS_DATA.realx)||{})[rid]; if(!x) return;
   (x.stops||[]).forEach(([id,name,lat,lng,dist])=>{ const [o]=base([id,"stop",name||"Avtobus bekati",lat,lng,dist,"","","",""]); Object.assign(o,{t:"stop",desc:"Yo'nalish raqamlari va qatnov jadvali haqida ma'lumot yo'q.",area:`${o.district}, ${reg.name}`}); places.push(o); });
+  (x.places||[]).forEach(([id,t,name,lat,lng,dist,src])=>{ const [o]=base([id,t,name,lat,lng,dist,"","","",""]); Object.assign(o,{t,src,desc:"",area:`${o.district}, ${reg.name}`}); places.push(o); });
   for(const arr of [services,places]) arr.forEach(o=>{ if(o.region!==rid) return; if(x.tags[o.id]) o.ex=x.tags[o.id]; if(x.photos[o.id]) o.photos=x.photos[o.id]; });
 });
 
@@ -1745,7 +1746,7 @@ function exRows(o){
     (soc.length?`<div><dt>${ic("copy")} Ijtimoiy tarmoq</dt><dd>${soc.map(s=>a(s[0],s[1])).join(" · ")}</dd></div>`:"")+
     `<div><dt>${ic("pin")} Ma'lumot yetishmayaptimi?</dt><dd>${a("OpenStreetMap'ga yozib yuboring",`https://www.openstreetmap.org/note/new#map=19/${ll.lat.toFixed(6)}/${ll.lng.toFixed(6)}`)}</dd></div>`;
 }
-const srcRow=o=>exRows(o)+`<div><dt>${ic("map")} Manba</dt><dd><a href="${osmUrl(o.id)}" target="_blank" rel="noopener noreferrer">OpenStreetMap</a>${o.web?` · <a href="${esc(o.web)}" target="_blank" rel="noopener noreferrer">Veb-sayt</a>`:""}</dd></div>`;
+const srcRow=o=>exRows(o)+`<div><dt>${ic("map")} Manba</dt><dd><a href="${o.src?esc(o.src):osmUrl(o.id)}" target="_blank" rel="noopener noreferrer">${o.src?"Wikimedia Commons":"OpenStreetMap"}</a>${o.web?` · <a href="${esc(o.web)}" target="_blank" rel="noopener noreferrer">Veb-sayt</a>`:""}</dd></div>`;
 const noPhoneRow=()=>`<div><dt>${ic("phone")} Telefon</dt><dd><span class="muted">Kiritilmagan</span></dd></div>`;
 const phoneRow=(ph,real)=>`<div><dt>${ic("phone")} Telefon</dt><dd><a class="tel" href="${telHref(ph)}">${esc(ph)}</a><button class="btn sm" data-act="copy" data-copy="${esc(ph)}">${ic("copy")} Nusxa</button>${real?"":`<span class="phnote">Namuna raqam, haqiqiy emas</span>`}</dd></div>`;
 function coordRow(p){
